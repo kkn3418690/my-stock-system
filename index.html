@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.7</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.8</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -453,6 +453,7 @@
             cursor: pointer;
             border: 1px solid rgba(0,0,0,0.1);
         }
+        .summary-item-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
         .summary-item-card.checked {
             background-color: #e2e8f0 !important;
             opacity: 0.45;
@@ -474,6 +475,160 @@
             cursor: pointer;
         }
         .summary-mode-btn.active { border-color: var(--primary); background: var(--primary); color: #fff; }
+        .stock-pick-toolbar {
+            position: sticky;
+            top: 0;
+            z-index: 20;
+            display: flex;
+            align-items: stretch;
+            gap: 10px;
+            margin-bottom: 12px;
+            padding: 10px;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            background: rgba(255,255,255,0.98);
+            box-shadow: var(--shadow);
+        }
+        .stock-pick-progress {
+            display: flex;
+            min-width: 0;
+            flex: 1 1 auto;
+            flex-direction: column;
+            justify-content: center;
+            padding: 8px 10px;
+            border: 1px solid #f3c4d5;
+            border-radius: 9px;
+            background: #fff7fa;
+        }
+        .stock-pick-progress-heading {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            color: var(--primary-dark);
+            font-size: 13px;
+            font-weight: 800;
+        }
+        .stock-pick-progress-value {
+            color: #334155;
+            font-size: 12px;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            white-space: nowrap;
+        }
+        .stock-pick-progress-track {
+            height: 6px;
+            margin-top: 6px;
+            overflow: hidden;
+            border-radius: 999px;
+            background: var(--primary-light);
+        }
+        .stock-pick-progress-fill {
+            width: 0;
+            height: 100%;
+            border-radius: inherit;
+            background: var(--primary);
+            transition: width 0.2s ease;
+        }
+        .summary-shop-picker { position: relative; flex: 0 0 auto; align-self: center; }
+        .summary-shop-picker-toggle {
+            display: inline-flex;
+            min-height: 48px;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            padding: 9px 12px;
+            border: 1px solid #f3c4d5;
+            border-radius: 9px;
+            background: #fff;
+            color: var(--primary-dark);
+            font-size: 13px;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .summary-shop-picker-toggle:hover,
+        .summary-shop-picker-toggle[aria-expanded="true"] { background: var(--primary-light); }
+        .summary-shop-picker-chevron { transition: transform 0.15s ease; }
+        .summary-shop-picker-toggle[aria-expanded="true"] .summary-shop-picker-chevron { transform: rotate(180deg); }
+        .summary-shop-picker-toggle:focus-visible,
+        .summary-shop-popover button:focus-visible,
+        .summary-shop-option:focus-within { outline: 2px solid var(--primary); outline-offset: 2px; }
+        .summary-shop-picker-toggle:disabled { cursor: not-allowed; opacity: 0.55; }
+        .summary-shop-popover {
+            position: absolute;
+            top: calc(100% + 8px);
+            right: 0;
+            z-index: 30;
+            display: flex;
+            width: min(340px, calc(100vw - 32px));
+            max-height: min(420px, 70vh);
+            flex-direction: column;
+            gap: 10px;
+            padding: 12px;
+            border: 1px solid #d5ded8;
+            border-radius: 12px;
+            background: #fff;
+            box-shadow: 0 8px 24px rgba(15,23,42,0.16);
+        }
+        .summary-shop-popover[hidden] { display: none; }
+        .summary-shop-popover-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .summary-shop-popover-title { color: #1e293b; font-size: 14px; font-weight: 800; }
+        .summary-shop-popover-actions { display: flex; gap: 6px; }
+        .summary-shop-popover-actions button {
+            min-height: 34px;
+            padding: 6px 9px;
+            border: 1px solid #f3c4d5;
+            border-radius: 7px;
+            background: #fff;
+            color: var(--primary-dark);
+            font-size: 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .summary-shop-popover-actions button:hover { background: var(--primary-light); }
+        .summary-shop-options {
+            display: flex;
+            max-height: 260px;
+            flex-direction: column;
+            gap: 5px;
+            overflow-y: auto;
+            padding: 1px 3px;
+        }
+        .summary-shop-option {
+            display: flex;
+            min-height: 40px;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 8px;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            color: #334155;
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .summary-shop-option:hover { background: #f8fafc; }
+        .summary-shop-option input {
+            width: 18px;
+            height: 18px;
+            flex: 0 0 auto;
+            margin: 0;
+            accent-color: var(--primary);
+        }
+        .summary-shop-popover-note {
+            margin: 0;
+            padding-top: 8px;
+            border-top: 1px solid #e2e8f0;
+            color: var(--text-muted);
+            font-size: 11px;
+            line-height: 1.4;
+        }
         .packing-shop-filter { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; max-height: 180px; overflow-y: auto; margin-bottom: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc; }
         .packing-shop-option { display: flex; align-items: center; gap: 6px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; background: #fff; font-size: 12px; cursor: pointer; }
         .packing-shop-option:has(input:checked) { border-color: var(--primary); background: var(--primary-light); color: var(--primary-dark); font-weight: 700; }
@@ -548,7 +703,7 @@
         .packing-item:disabled { cursor: wait; }
         .summary-barcode-title {
             position: sticky;
-            top: 0;
+            top: var(--stock-pick-toolbar-sticky-offset, 80px);
             z-index: 1;
             margin-bottom: 8px;
             border-bottom: 2px solid #ea580c;
@@ -787,6 +942,12 @@
             .grid-remark-input { width: 70px; font-size: 12px; }
             .prod-name-td { font-size: 12px; }
             .history-filters { grid-template-columns: 1fr; }
+            .stock-pick-toolbar { gap: 6px; padding: 7px; }
+            .stock-pick-progress { padding: 7px; }
+            .stock-pick-progress-heading { gap: 4px; font-size: 12px; }
+            .stock-pick-progress-value { font-size: 10px; }
+            .stock-pick-progress-track { height: 4px; margin-top: 5px; }
+            .summary-shop-picker-toggle { max-width: 112px; min-height: 44px; gap: 4px; padding: 7px; font-size: 11px; white-space: normal; }
         }
         
         /* 鍵盤上方工具列 */
@@ -871,19 +1032,34 @@
         </div>
         <section id="summaryStockView" class="summary-view" role="tabpanel" aria-labelledby="summaryStockViewBtn">
             <div class="card">
-                <div style="margin-bottom: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: #f8fafc;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
-                        <span style="font-size: 13px; font-weight: 700;">🏪 選擇要顯示的店家</span>
-                        <div style="display: flex; gap: 6px;">
-                            <button type="button" id="summaryShopSelectAll" class="icon-btn" style="font-size: 12px; padding: 5px 8px;">全選</button>
-                            <button type="button" id="summaryShopSelectNone" class="icon-btn" style="font-size: 12px; padding: 5px 8px;">全不選</button>
+                <div class="stock-pick-toolbar" id="stockPickToolbar">
+                    <div class="stock-pick-progress">
+                        <div class="stock-pick-progress-heading">
+                            <span>揀貨進度</span>
+                            <span id="summaryPickProgressValue" class="stock-pick-progress-value">0 / 0 項（總件數 0 件）</span>
+                        </div>
+                        <div id="summaryPickProgressTrack" class="stock-pick-progress-track" role="progressbar" aria-label="倉庫拿貨進度" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+                            <div id="summaryPickProgressFill" class="stock-pick-progress-fill"></div>
                         </div>
                     </div>
-                    <div id="summaryShopFilter" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; max-height: 180px; overflow-y: auto;"></div>
-                </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <span id="summaryShopCount" style="font-weight: 700; color:#0f172a;">📊 全店總備貨加總統計</span>
-                    <button type="button" id="copyBtn" class="icon-btn" style="background:#e2e8f0; color:#334155; font-size:13px; padding:6px 10px;">📋 複製文字</button>
+                    <div class="summary-shop-picker" id="summaryShopPicker">
+                        <button type="button" id="summaryShopFilterToggle" class="summary-shop-picker-toggle" aria-controls="summaryShopPopover" aria-expanded="false">
+                            <span aria-hidden="true">🏪</span>
+                            <span id="summaryShopPickerLabel">全部店家</span>
+                            <span class="summary-shop-picker-chevron" aria-hidden="true">⌄</span>
+                        </button>
+                        <div id="summaryShopPopover" class="summary-shop-popover" hidden>
+                            <div class="summary-shop-popover-header">
+                                <span class="summary-shop-popover-title">選擇店家</span>
+                                <div class="summary-shop-popover-actions">
+                                    <button type="button" id="summaryShopSelectAll">全選</button>
+                                    <button type="button" id="summaryShopSelectNone">清除</button>
+                                </div>
+                            </div>
+                            <div id="summaryShopFilter" class="summary-shop-options"></div>
+                            <p class="summary-shop-popover-note">進度只統計目前勾選顯示的店家。</p>
+                        </div>
+                    </div>
                 </div>
                 <div id="summaryList"><div class="empty-text">暫無加總數據</div></div>
             </div>
@@ -1028,7 +1204,7 @@
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
   import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-analytics.js";
-  import { 
+  import {
     getFirestore, doc, getDoc, setDoc, arrayUnion, arrayRemove, collection, query, where, getDocs, writeBatch, serverTimestamp
   } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
 
@@ -1334,7 +1510,9 @@ let syncTimer    = null;
 let currentBarcodesRaw = defaultBarcodes.join('\n');
 let collapsedGroupsByShop = {};
 const SUMMARY_HIDDEN_SHOPS_KEY = 'jt-summary-hidden-shops';
+const SUMMARY_PICK_CHECKED_KEY = 'jt-summary-pick-checked-v1';
 let hiddenSummaryShops = new Set();
+let checkedSummaryPickItems = new Set();
 try {
     collapsedGroupsByShop = JSON.parse(localStorage.getItem('jt-collapsed-groups') || '{}') || {};
 } catch (error) {
@@ -1345,6 +1523,14 @@ try {
     if (Array.isArray(savedHiddenShops)) hiddenSummaryShops = new Set(savedHiddenShops.filter(shop => typeof shop === 'string'));
 } catch (error) {
     console.warn('Unable to load summary shop preferences:', error);
+}
+try {
+    const savedPickItems = JSON.parse(localStorage.getItem(SUMMARY_PICK_CHECKED_KEY) || '[]');
+    if (Array.isArray(savedPickItems)) {
+        checkedSummaryPickItems = new Set(savedPickItems.filter(item => typeof item === 'string'));
+    }
+} catch (error) {
+    console.warn('Unable to load warehouse picking progress:', error);
 }
 try {
     packingSelectedShop = localStorage.getItem(PACKING_SELECTED_SHOP_KEY) || '';
@@ -1495,6 +1681,49 @@ document.getElementById('btn-history-tab').addEventListener('click', function() 
 document.getElementById('btn-setting-tab').addEventListener('click', function() { switchTab('setting-tab', this); });
 document.getElementById('summaryStockViewBtn').addEventListener('click', () => switchSummaryView('stock'));
 document.getElementById('summaryPackingViewBtn').addEventListener('click', () => switchSummaryView('packing'));
+function updateSummaryBarcodeStickyOffset() {
+    const toolbar = document.getElementById('stockPickToolbar');
+    if (!toolbar) return;
+    const toolbarHeight = toolbar.getBoundingClientRect().height;
+    document.documentElement.style.setProperty('--stock-pick-toolbar-sticky-offset', `${toolbarHeight + 8}px`);
+}
+updateSummaryBarcodeStickyOffset();
+if (typeof ResizeObserver === 'function') {
+    const stockPickToolbarResizeObserver = new ResizeObserver(updateSummaryBarcodeStickyOffset);
+    stockPickToolbarResizeObserver.observe(document.getElementById('stockPickToolbar'));
+} else {
+    window.addEventListener('resize', updateSummaryBarcodeStickyOffset);
+}
+document.getElementById('summaryShopFilterToggle').addEventListener('click', () => {
+    const popover = document.getElementById('summaryShopPopover');
+    setSummaryShopPopoverOpen(popover.hidden);
+});
+document.addEventListener('click', event => {
+    const picker = document.getElementById('summaryShopPicker');
+    const popover = document.getElementById('summaryShopPopover');
+    if (picker && popover && !popover.hidden && !picker.contains(event.target)) {
+        setSummaryShopPopoverOpen(false);
+    }
+});
+document.addEventListener('keydown', event => {
+    const popover = document.getElementById('summaryShopPopover');
+    if (event.key !== 'Escape' || !popover || popover.hidden) return;
+    setSummaryShopPopoverOpen(false);
+    document.getElementById('summaryShopFilterToggle').focus();
+});
+summaryList.addEventListener('click', event => {
+    if (!(event.target instanceof Element)) return;
+    const card = event.target.closest('.summary-item-card');
+    if (card && summaryList.contains(card)) toggleSummaryPickItem(card);
+});
+summaryList.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (!(event.target instanceof Element)) return;
+    const card = event.target.closest('.summary-item-card');
+    if (!card || !summaryList.contains(card)) return;
+    event.preventDefault();
+    toggleSummaryPickItem(card);
+});
 document.getElementById('seriesQuickIndexEnabled').addEventListener('change', function() {
     seriesQuickIndexEnabled = this.checked;
     renderSeriesQuickIndex();
@@ -1528,10 +1757,77 @@ function saveSummaryShopPreferences() {
 function updateSummaryShopCount() {
     const availableShops = getSummaryShopsWithData();
     const count = availableShops.filter(shop => !hiddenSummaryShops.has(shop)).length;
-    const label = document.getElementById('summaryShopCount');
-    if (label) label.textContent = availableShops.length
-        ? `📊 顯示 ${count} / ${availableShops.length} 間有資料店家的備貨加總`
-        : '📊 目前沒有店家備貨資料';
+    const pickerLabel = document.getElementById('summaryShopPickerLabel');
+    if (pickerLabel) {
+        pickerLabel.textContent = availableShops.length === 0
+            ? '沒有店家'
+            : count === availableShops.length
+                ? `全部 ${availableShops.length} 家`
+                : count === 0
+                    ? '未選店家'
+                    : `${count} / ${availableShops.length} 家`;
+    }
+    const pickerToggle = document.getElementById('summaryShopFilterToggle');
+    if (pickerToggle) pickerToggle.disabled = availableShops.length === 0;
+}
+
+function setSummaryShopPopoverOpen(isOpen) {
+    const popover = document.getElementById('summaryShopPopover');
+    const toggle = document.getElementById('summaryShopFilterToggle');
+    if (!popover || !toggle) return;
+    popover.hidden = !isOpen;
+    toggle.setAttribute('aria-expanded', String(isOpen));
+}
+
+function saveSummaryPickProgress() {
+    try {
+        localStorage.setItem(SUMMARY_PICK_CHECKED_KEY, JSON.stringify([...checkedSummaryPickItems]));
+    } catch (error) {
+        console.warn('Unable to save warehouse picking progress:', error);
+    }
+}
+
+function clearSummaryPickProgress() {
+    checkedSummaryPickItems.clear();
+    try {
+        localStorage.removeItem(SUMMARY_PICK_CHECKED_KEY);
+    } catch (error) {
+        console.warn('Unable to clear warehouse picking progress:', error);
+    }
+}
+
+function updateSummaryPickProgress() {
+    const cards = summaryList.querySelectorAll('.summary-item-card');
+    let completed = 0;
+    let totalQuantity = 0;
+    cards.forEach(card => {
+        if (card.classList.contains('checked')) completed += 1;
+        totalQuantity += Number(card.dataset.pickQuantity) || 0;
+    });
+
+    const value = document.getElementById('summaryPickProgressValue');
+    const track = document.getElementById('summaryPickProgressTrack');
+    const fill = document.getElementById('summaryPickProgressFill');
+    if (!value || !track || !fill) return;
+
+    value.textContent = `${completed} / ${cards.length} 項（總件數 ${totalQuantity} 件）`;
+    track.setAttribute('aria-valuemax', String(Math.max(cards.length, 1)));
+    track.setAttribute('aria-valuenow', String(completed));
+    track.setAttribute('aria-valuetext', `${completed} / ${cards.length} 項，總件數 ${totalQuantity} 件`);
+    fill.style.width = cards.length ? `${(completed / cards.length) * 100}%` : '0%';
+}
+
+function toggleSummaryPickItem(card) {
+    const key = card.dataset.summaryPickKey;
+    if (!key) return;
+    if (checkedSummaryPickItems.has(key)) checkedSummaryPickItems.delete(key);
+    else checkedSummaryPickItems.add(key);
+
+    const isChecked = checkedSummaryPickItems.has(key);
+    card.classList.toggle('checked', isChecked);
+    card.setAttribute('aria-pressed', String(isChecked));
+    saveSummaryPickProgress();
+    updateSummaryPickProgress();
 }
 
 function getSummaryShopsWithData() {
@@ -1561,14 +1857,15 @@ function renderSummaryShopFilter() {
     document.getElementById('summaryShopSelectNone').disabled = availableShops.length === 0;
     if (availableShops.length === 0) {
         container.innerHTML = '<div class="empty-text">目前沒有店家備貨資料</div>';
+        setSummaryShopPopoverOpen(false);
         updateSummaryShopCount();
         return;
     }
 
     availableShops.forEach((shop, index) => {
         const label = document.createElement('label');
-        label.style.cssText = 'display:flex; align-items:center; gap:6px; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:#fff; font-size:12px; cursor:pointer;';
-        label.innerHTML = `<input type="checkbox" id="summary-shop-${index}" value="${escapeHtml(shop)}" ${hiddenSummaryShops.has(shop) ? '' : 'checked'} style="width:16px; height:16px; margin:0; flex:0 0 auto;"><span>${escapeHtml(shop)}</span>`;
+        label.className = 'summary-shop-option';
+        label.innerHTML = `<input type="checkbox" id="summary-shop-${index}" value="${escapeHtml(shop)}" ${hiddenSummaryShops.has(shop) ? '' : 'checked'}><span>${escapeHtml(shop)}</span>`;
         label.querySelector('input').addEventListener('change', function() {
             if (this.checked) hiddenSummaryShops.delete(shop);
             else hiddenSummaryShops.add(shop);
@@ -2871,6 +3168,7 @@ function updateUI() {
     if (activeRecords.length === 0) {
         historyList.innerHTML = '<div class="empty-text">尚無任何輸入數據</div>';
         summaryList.innerHTML = '<div class="empty-text">暫無加總數據</div>';
+        updateSummaryPickProgress();
         return;
     }
 
@@ -2901,7 +3199,9 @@ function updateUI() {
             COLORS.forEach(c => {
                 const key = `[${c}] ${baseName}`;
                 if (!items[key]) return;
-                summaryHtml += `<div class="summary-item-card" onclick="this.classList.toggle('checked')"
+                const pickKey = JSON.stringify([bType, key]);
+                const isChecked = checkedSummaryPickItems.has(pickKey);
+                summaryHtml += `<div class="summary-item-card${isChecked ? ' checked' : ''}" data-summary-pick-key="${escapeHtml(pickKey)}" data-pick-quantity="${items[key]}" role="button" tabindex="0" aria-pressed="${isChecked}"
                     style="background:${COLOR_BG[c]}; padding:7px 12px; border-radius:6px; display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
                     <span style="font-weight:700; color:${COLOR_TEXT[c]}; font-size:13px;">${COLOR_EMOJI[c]} ${baseName}（${c}）</span>
                     <span style="font-size:15px; font-weight:900; color:#111;">${items[key]} 個</span>
@@ -2913,6 +3213,7 @@ function updateUI() {
     summaryList.innerHTML = sortedBarcodeEntries.length
         ? summaryHtml + '</div>'
         : '<div class="empty-text">目前選取的店家沒有備貨數量</div>';
+    updateSummaryPickProgress();
 
     // ── 明細 ──
     const shopGroups = {};
@@ -2981,25 +3282,12 @@ async function deleteShopRecords(shopName) {
     showToast(`✅ 已刪除「${escapeHtml(shopName)}」的暫存抄貨資料`, 'success');
 }
 
-/* ── 複製文字 ── */
-document.getElementById('copyBtn').addEventListener('click', () => {
-    const selectedRecords = records.filter(r => r.qty > 0 && isSummaryShopVisible(r.shop));
-    if (selectedRecords.length === 0) { showToast('目前選取的店家沒有備貨數量', 'warning'); return; }
-    const total = {};
-    selectedRecords.forEach(r => { total[r.name] = (total[r.name] || 0) + r.qty; });
-    const visibleShopCount = getSummaryShopsWithData().filter(shop => !hiddenSummaryShops.has(shop)).length;
-    let text = `📋 【今日備貨清單（所選 ${visibleShopCount} 間店）】\n`;
-    for (const [name, qty] of Object.entries(total)) text += `• ${name}：${qty} 個\n`;
-    navigator.clipboard.writeText(text)
-        .then(() => showToast('📋 已複製到剪貼簿！', 'success', 2000))
-        .catch(() => showToast('複製失敗，請手動複製', 'error'));
-});
-
 /* ── 清空今日數據 ── */
 document.getElementById('clearBtn').addEventListener('click', async () => {
     const ok = await showConfirm('⚠️ 確認清空', '將清空今日所有抄貨暫存紀錄，此動作無法復原。', { danger: true, confirmLabel: '確定清空' });
     if (!ok) return;
     records = [];
+    clearSummaryPickProgress();
     saveAll();
     renderMatrixTable();
     updateUI();
