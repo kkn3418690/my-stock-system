@@ -509,7 +509,15 @@
         .packing-product.is-final-packing { border-color: #fde68a; background: #fffbeb; }
         .packing-product-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
         .packing-product-title { min-width: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
-        .packing-product-total { flex: 0 0 auto; color: #000; font-size: 15px; font-weight: 900; white-space: nowrap; }
+        .packing-product-total,
+        .packing-item > strong {
+            color: #000;
+            font-family: Arial, "Microsoft JhengHei", sans-serif;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .packing-product-total { flex: 0 0 auto; font-size: 16px; }
         .packing-note { margin: 4px 0 7px; color: #2563eb; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
         .packing-item {
             display: flex;
@@ -526,7 +534,17 @@
             cursor: pointer;
             transition: all 0.2s ease;
         }
-        .packing-item.checked { background: #e2e8f0 !important; opacity: 0.5; text-decoration: line-through; }
+        .packing-item > strong { font-size: 16px; }
+        .packing-item.checked { background: #e2e8f0 !important; }
+        .packing-item.checked > span { color: #64748b; text-decoration: line-through; }
+        .packing-item.checked > strong {
+            color: #94a3b8;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 700;
+            font-variant-numeric: normal;
+            text-decoration: line-through;
+        }
         .packing-item:disabled { cursor: wait; }
         .summary-barcode-title {
             position: sticky;
