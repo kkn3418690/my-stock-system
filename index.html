@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.8</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.9</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -979,17 +979,423 @@
             font-weight: bold;
             cursor: pointer;
         }
+
+        body.theme-industrial {
+            --primary: #2457d6;
+            --primary-dark: #1d4ed8;
+            --primary-light: #edf3ff;
+            --bg: #fafafa;
+            --card: #ffffff;
+            --text: #202938;
+            --text-muted: #667085;
+            --border: rgba(31, 41, 55, 0.12);
+            --success: #25845a;
+            --danger: #b54747;
+            --info: #2457d6;
+            --warning: #8a6a24;
+            --radius: 8px;
+            --shadow: 0 1px 3px rgba(16, 24, 40, 0.05);
+            --shadow-lg: 0 8px 24px rgba(16, 24, 40, 0.12);
+            padding: 12px 16px 60px;
+            font-size: 14px;
+        }
+        body.theme-industrial,
+        body.theme-industrial * {
+            font-family: Inter, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
+        }
+        body.theme-industrial .container { max-width: 1120px; }
+        body.theme-industrial .tabs {
+            position: sticky;
+            top: 0;
+            z-index: 50;
+            gap: 4px;
+            padding: 4px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            background: rgba(250, 250, 250, 0.96);
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(12px);
+        }
+        body.theme-industrial .tab-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            min-height: 42px;
+            border-radius: 6px;
+            color: #5b6574;
+            font-size: 13px;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        body.theme-industrial .tab-btn.active {
+            background: #fff;
+            color: var(--primary);
+            box-shadow: inset 0 0 0 1px var(--border);
+        }
+        body.theme-industrial .tab-btn:not(.active):hover { background: #f0f2f5; }
+        body.theme-industrial .industrial-icon { display: inline-block; width: 16px; height: 16px; flex: 0 0 16px; }
+        body.theme-industrial .industrial-icon path,
+        body.theme-industrial .industrial-icon circle,
+        body.theme-industrial .industrial-icon rect,
+        body.theme-industrial .industrial-icon line,
+        body.theme-industrial .industrial-icon polyline {
+            fill: none;
+            stroke: currentColor;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            stroke-width: 1.8;
+        }
+        body.theme-industrial .legacy-tab-icon { display: none; }
+        body.theme-industrial .tab-content.active { animation: none; }
+        body.theme-industrial h1,
+        body.theme-industrial h2,
+        body.theme-industrial h3 {
+            color: var(--text);
+            letter-spacing: -0.015em;
+        }
+        body.theme-industrial h1 { margin: 8px 0 14px; font-size: 20px; font-weight: 700; }
+        body.theme-industrial h2 { margin-bottom: 10px; font-size: 15px; font-weight: 700; }
+        body.theme-industrial .card {
+            padding: 16px;
+            border: 1px solid var(--border);
+            border-radius: 9px;
+            box-shadow: var(--shadow);
+        }
+        body.theme-industrial label { color: #344054; font-weight: 600; }
+        body.theme-industrial #syncStatus {
+            min-height: 24px;
+            margin-bottom: 8px;
+            border: 1px solid transparent;
+            border-radius: 6px;
+        }
+        body.theme-industrial #syncStatus.syncing { border-color: #d7e3ff; background: #f2f6ff; color: #315da8; }
+        body.theme-industrial #syncStatus.synced { border-color: #d9e7df; background: #f5faf7; color: #397251; }
+        body.theme-industrial #syncStatus.error { border-color: #f0d9d9; background: #fdf7f7; color: #9c4545; }
+        body.theme-industrial .info-board {
+            border: 1px solid var(--border);
+            border-radius: 7px;
+            background: #f7f8fa;
+            color: #475467;
+        }
+        body.theme-industrial .group-container {
+            border-color: var(--border);
+            border-radius: 8px;
+            box-shadow: var(--shadow);
+        }
+        body.theme-industrial .group-header-banner {
+            padding: 10px 12px;
+            background: #f2f4f7;
+            color: #344054;
+        }
+        body.theme-industrial .group-collapse-toggle:focus-visible { outline-color: var(--primary); }
+        body.theme-industrial .btn-group-set {
+            color: #475467 !important;
+            border-color: var(--border) !important;
+            border-radius: 5px !important;
+            background: #fff !important;
+        }
+        body.theme-industrial .matrix-table th,
+        body.theme-industrial .matrix-table td { border-bottom-color: var(--border); }
+        body.theme-industrial .matrix-table th {
+            background: #f7f8fa;
+            color: #667085;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        body.theme-industrial .matrix-table tr:hover td { background: #fbfcfd; }
+        body.theme-industrial .clickable-th,
+        body.theme-industrial .clickable-th:hover {
+            color: var(--primary) !important;
+            text-decoration: none;
+        }
+        body.theme-industrial .clickable-th:hover { background: #f1f5fb; }
+        body.theme-industrial .prod-name-td { color: #293445; font-weight: 600; }
+        body.theme-industrial .edit-icon { background: #f2f4f7; color: #667085; }
+        body.theme-industrial .packaging-hint-button,
+        body.theme-industrial .packaging-hint-button.is-empty {
+            border-color: var(--border);
+            background: #f8f9fb;
+            color: #667085;
+        }
+        body.theme-industrial .cell-container { position: static; gap: 2px; padding-top: 0; }
+        body.theme-industrial .matrix-qty-input {
+            width: min(52px, 100%);
+            height: 38px;
+            border: 1px solid #d0d5dd;
+            border-radius: 5px;
+            color: #293445;
+            font-size: 16px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            transition: border-color 0.12s ease, background-color 0.12s ease;
+        }
+        body.theme-industrial .matrix-qty-input.has-value { border-color: #c7d4ee; background: #f5f8ff; }
+        body.theme-industrial .matrix-table td[data-color="紫"] .matrix-qty-input.has-value { background: #f8f5fc; }
+        body.theme-industrial .matrix-table td[data-color="紅"] .matrix-qty-input.has-value { background: #fcf5f5; }
+        body.theme-industrial .matrix-table td[data-color="黑"] .matrix-qty-input.has-value { background: #f3f4f6; }
+        body.theme-industrial .matrix-table td[data-color="白"] .matrix-qty-input.has-value { background: #f7f8f9; }
+        body.theme-industrial .matrix-qty-input:focus {
+            border: 1px solid var(--primary);
+            background: #fff;
+            outline: none;
+            box-shadow: none;
+            transform: none;
+        }
+        body.theme-industrial .matrix-qty-input.is-over-limit { border-color: #d99a9a; background: #fffafa; }
+        body.theme-industrial .limit-tag {
+            position: static;
+            display: inline-flex;
+            min-width: 34px;
+            min-height: 24px;
+            align-items: center;
+            justify-content: center;
+            padding: 2px 4px;
+            border: 0;
+            background: transparent;
+            color: #8992a0;
+            font-size: 11px;
+            font-weight: 500;
+            line-height: 1;
+        }
+        body.theme-industrial .limit-tag:hover,
+        body.theme-industrial .limit-tag:active {
+            transform: none;
+            border-color: transparent;
+            background: transparent;
+            color: #475467;
+        }
+        body.theme-industrial .limit-tag.is-over-limit { color: #a64c4c; }
+        body.theme-industrial .grid-remark-input { border: 1px solid #d0d5dd; border-radius: 5px; }
+        body.theme-industrial .grid-remark-input:focus { border-color: var(--primary); background: #fff; box-shadow: 0 0 0 1px var(--primary); }
+        body.theme-industrial .color-emoji { display: none; }
+        body.theme-industrial .color-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            margin-right: 5px;
+            border-radius: 50%;
+            vertical-align: 1px;
+        }
+        body.theme-industrial .color-dot-purple { background: #8156a8; }
+        body.theme-industrial .color-dot-red { background: #c45c5c; }
+        body.theme-industrial .color-dot-black { background: #30343b; }
+        body.theme-industrial .color-dot-white { border: 1px solid #aeb5bf; background: #fff; }
+        body.theme-industrial .summary-mode-tabs { justify-content: flex-start; gap: 6px; }
+        body.theme-industrial .summary-mode-btn {
+            max-width: none;
+            border-color: var(--border);
+            border-radius: 6px;
+            background: #f3f4f6;
+            color: #475467;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        body.theme-industrial .summary-mode-btn.active {
+            border-color: var(--primary);
+            background: var(--primary);
+            color: #fff;
+        }
+        body.theme-industrial .stock-pick-toolbar {
+            gap: 12px;
+            padding: 12px;
+            border-color: var(--border);
+            border-radius: 8px;
+            box-shadow: var(--shadow);
+        }
+        body.theme-industrial .stock-pick-progress {
+            border-color: var(--border);
+            border-radius: 6px;
+            background: #f8f9fb;
+        }
+        body.theme-industrial .stock-pick-progress-heading { color: #344054; font-weight: 600; }
+        body.theme-industrial .stock-pick-progress-value,
+        body.theme-industrial .packing-shop-progress-value {
+            color: #475467;
+            font-variant-numeric: tabular-nums;
+        }
+        body.theme-industrial .stock-pick-progress-track,
+        body.theme-industrial .packing-shop-progress-track { height: 5px; background: #e9edf3; }
+        body.theme-industrial .stock-pick-progress-fill,
+        body.theme-industrial .packing-shop-progress-fill { background: var(--primary); }
+        body.theme-industrial .summary-shop-picker-toggle,
+        body.theme-industrial .summary-shop-popover-actions button {
+            border-color: var(--border);
+            border-radius: 6px;
+            color: #344054;
+        }
+        body.theme-industrial .summary-shop-picker-toggle:hover,
+        body.theme-industrial .summary-shop-picker-toggle[aria-expanded="true"],
+        body.theme-industrial .summary-shop-popover-actions button:hover { background: #f3f6fc; }
+        body.theme-industrial .summary-shop-picker-toggle:focus-visible,
+        body.theme-industrial .summary-shop-popover button:focus-visible,
+        body.theme-industrial .summary-shop-option:focus-within { outline-color: var(--primary); }
+        body.theme-industrial .summary-shop-popover { border-color: var(--border); border-radius: 8px; box-shadow: var(--shadow-lg); }
+        body.theme-industrial .summary-shop-option { border-radius: 5px; color: #344054; }
+        body.theme-industrial .summary-shop-option input,
+        body.theme-industrial .packing-shop-option input { accent-color: var(--primary); }
+        body.theme-industrial .summary-item-card {
+            min-height: 38px;
+            padding: 8px 10px !important;
+            border-color: var(--border);
+            border-radius: 5px !important;
+            background: #fff !important;
+            color: #344054;
+            transition: background-color 0.12s ease, border-color 0.12s ease;
+        }
+        body.theme-industrial .summary-item-card:hover { border-color: #b7c8e8; background: #f8faff !important; }
+        body.theme-industrial .summary-item-card:focus-visible { outline: 1px solid var(--primary); outline-offset: 1px; }
+        body.theme-industrial .summary-item-card.checked {
+            border-color: #d5d9e0;
+            background: #f3f4f6 !important;
+            opacity: 1;
+            color: #7b8491 !important;
+            text-decoration: none;
+        }
+        body.theme-industrial .summary-item-label { color: inherit !important; font-size: 13px !important; font-weight: 600 !important; }
+        body.theme-industrial .summary-item-qty { color: #293445 !important; font-size: 14px !important; font-weight: 700 !important; font-variant-numeric: tabular-nums; }
+        body.theme-industrial .summary-item-card.checked .summary-item-qty { color: #7b8491 !important; }
+        body.theme-industrial .packing-shop-filter {
+            border-color: var(--border);
+            border-radius: 7px;
+            background: #f8f9fb;
+        }
+        body.theme-industrial .packing-shop-option {
+            border-color: var(--border);
+            border-radius: 5px;
+            color: #475467;
+        }
+        body.theme-industrial .packing-shop-option:has(input:checked) {
+            border-color: #9db5e5;
+            background: #f4f7fd;
+            color: #244b94;
+        }
+        body.theme-industrial .packing-shop-option.is-complete,
+        body.theme-industrial .packing-shop-option.is-complete:has(input:checked) {
+            border-color: #d9e4dc;
+            background: #f6f9f7;
+            color: #52705c;
+        }
+        body.theme-industrial .packing-shop-status {
+            border: 1px solid #d9e4dc;
+            border-radius: 4px;
+            background: #f6f9f7;
+            color: #52705c;
+            font-weight: 600;
+        }
+        body.theme-industrial .packing-shop-group {
+            gap: 10px;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #f8f9fb;
+        }
+        body.theme-industrial .packing-shop-group > .packing-shop-title {
+            padding: 4px 0 8px;
+            border-bottom: 1px solid var(--border);
+            background: #f8f9fb;
+            font-size: 15px;
+            font-weight: 700;
+        }
+        body.theme-industrial .packing-shop-progress {
+            display: block;
+            grid-column: 1 / -1;
+            padding: 0 0 3px;
+        }
+        body.theme-industrial .packing-shop-progress-heading {
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            color: #475467;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        body.theme-industrial .packing-shop-progress-track {
+            margin-top: 5px;
+            overflow: hidden;
+            border-radius: 999px;
+        }
+        body.theme-industrial .packing-shop-progress-fill { height: 100%; border-radius: inherit; }
+        body.theme-industrial .packing-product {
+            border-color: var(--border);
+            border-radius: 6px;
+        }
+        body.theme-industrial .packing-product.is-final-packing { border-color: #b8c8e5; background: #f7f9fd; }
+        body.theme-industrial .packing-product-title { color: #344054; font-weight: 600; }
+        body.theme-industrial .packing-product-total,
+        body.theme-industrial .packing-item > strong {
+            color: #293445;
+            font-family: inherit;
+            font-variant-numeric: tabular-nums;
+        }
+        body.theme-industrial .packing-product-total { font-size: 14px; font-weight: 700; }
+        body.theme-industrial .packing-note { color: #667085; }
+        body.theme-industrial .packing-item {
+            min-height: 42px;
+            border-color: var(--border);
+            border-radius: 5px;
+            background: #fff !important;
+            color: #475467;
+            transition: border-color 0.12s ease, background-color 0.12s ease;
+        }
+        body.theme-industrial .packing-item:hover { border-color: #b7c8e8; background: #f8faff !important; }
+        body.theme-industrial .packing-item.checked { background: #f3f4f6 !important; }
+        body.theme-industrial .packing-item.checked > span { color: #7b8491; text-decoration: none; }
+        body.theme-industrial .packing-item.checked > strong {
+            color: #7b8491;
+            font-family: inherit;
+            font-variant-numeric: tabular-nums;
+            text-decoration: none;
+        }
+        body.theme-industrial .summary-barcode-title {
+            border-bottom: 1px solid var(--border);
+            color: #475467;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        body.theme-industrial .history-shop-title { background: #f2f4f7; }
+        body.theme-industrial .ui-switch-track { border-color: #aeb6c2; background: #e5e7eb; }
+        body.theme-industrial .ui-switch-input:checked + .ui-switch-track { border-color: var(--primary); background: var(--primary); }
+        body.theme-industrial .ui-switch-input:focus-visible + .ui-switch-track { outline-color: #dce7ff; }
+        body.theme-industrial .btn,
+        body.theme-industrial .icon-btn { border-radius: 6px; }
+        body.theme-industrial .btn-info,
+        body.theme-industrial #manualSyncBtn {
+            border-color: var(--primary) !important;
+            background: var(--primary) !important;
+        }
+        @media (max-width: 640px) {
+            body.theme-industrial { padding: 8px 8px 60px; }
+            body.theme-industrial .tabs { gap: 1px; padding: 3px; }
+            body.theme-industrial .tab-btn { gap: 3px; padding: 8px 2px; font-size: 11px; }
+            body.theme-industrial .industrial-icon { width: 14px; height: 14px; flex-basis: 14px; }
+            body.theme-industrial .card { padding: 12px; }
+            body.theme-industrial .matrix-table th,
+            body.theme-industrial .matrix-table td { padding-right: 2px; padding-left: 2px; }
+            body.theme-industrial .matrix-qty-input { height: 36px; font-size: 15px; }
+            body.theme-industrial .grid-remark-input { width: 100%; min-width: 0; padding-right: 4px; padding-left: 4px; font-size: 13px; }
+            body.theme-industrial .prod-name-td { padding-left: 5px !important; font-size: 12px; }
+            body.theme-industrial .summary-item-card { padding: 8px !important; }
+        }
     </style>
 </head>
 <body>
+<script>
+    try {
+        if (localStorage.getItem('jt-industrial-theme') === 'true') {
+            document.body.classList.add('theme-industrial');
+        }
+    } catch (error) {
+        console.warn('Unable to load industrial theme preference:', error);
+    }
+</script>
 
 <div class="container">
     <div class="tabs">
-        <button type="button" class="tab-btn active" id="btn-work-tab">📝 智慧抄貨</button>
-        <button type="button" class="tab-btn" id="btn-summary-tab">📦 備貨清單</button>
-        <button type="button" class="tab-btn" id="btn-delivery-tab">🚚 送貨</button>
-        <button type="button" class="tab-btn" id="btn-history-tab">🧾 歷史訂單</button>
-        <button type="button" class="tab-btn" id="btn-setting-tab">⚙️ 後台設定</button>
+        <button type="button" class="tab-btn active" id="btn-work-tab"><span class="legacy-tab-icon">📝</span><svg class="industrial-icon" width="0" height="0" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4H6a2 2 0 0 0-2 2v14h16V6a2 2 0 0 0-2-2h-2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 11h8M8 15h5"/></svg><span>智慧抄貨</span></button>
+        <button type="button" class="tab-btn" id="btn-summary-tab"><span class="legacy-tab-icon">📦</span><svg class="industrial-icon" width="0" height="0" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 7 9-4 9 4-9 4-9-4Z"/><path d="M3 7v10l9 4 9-4V7M12 11v10"/></svg><span>備貨清單</span></button>
+        <button type="button" class="tab-btn" id="btn-delivery-tab"><span class="legacy-tab-icon">🚚</span><svg class="industrial-icon" width="0" height="0" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 6h12v11H3zM15 10h4l3 3v4h-7z"/><circle cx="7.5" cy="18" r="1.5"/><circle cx="18.5" cy="18" r="1.5"/></svg><span>送貨</span></button>
+        <button type="button" class="tab-btn" id="btn-history-tab"><span class="legacy-tab-icon">🧾</span><svg class="industrial-icon" width="0" height="0" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M4 5 2 7"/></svg><span>歷史訂單</span></button>
+        <button type="button" class="tab-btn" id="btn-setting-tab"><span class="legacy-tab-icon">⚙️</span><svg class="industrial-icon" width="0" height="0" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M2 14h4m4-6h4m4 8h4"/></svg><span>後台設定</span></button>
     </div>
 
     <div id="syncStatus">⏳ 正在載入...</div>
@@ -1144,6 +1550,11 @@
                 <span class="ui-switch-track" aria-hidden="true"></span>
                 <span>啟用商品系列快速索引</span>
             </label>
+            <label class="ui-switch-setting">
+                <input type="checkbox" id="industrialThemeEnabled" class="ui-switch-input" role="switch">
+                <span class="ui-switch-track" aria-hidden="true"></span>
+                <span>啟用新版介面（工業倉儲極簡風）</span>
+            </label>
             <p style="font-size:12px; color:var(--text-muted); margin-top:8px; margin-bottom:0;">設定完成後，請按下頁面下方的「儲存並安全同步配置」。</p>
         </div>
         <div class="card">
@@ -1263,7 +1674,7 @@
             shops: defaults.shops.join('\n'),
             barcodes: defaults.barcodes.join('\n'),
             database: { default: 5 },
-            uiSettings: { seriesQuickIndexEnabled: true },
+            uiSettings: { seriesQuickIndexEnabled: true, industrialThemeEnabled: false },
             updatedAt: serverTimestamp()
           };
           await setDoc(configRef, configData);
@@ -1371,6 +1782,15 @@
         uiSettings: config.uiSettings,
         updatedAt: serverTimestamp()
       });
+      return { status: "SUCCESS" };
+    },
+
+    async updateUiSettings(uiSettings) {
+      const configRef = doc(db, 'app_config', 'system');
+      await setDoc(configRef, {
+        uiSettings,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
       return { status: "SUCCESS" };
     },
 
@@ -1493,6 +1913,7 @@ const COLORS = ['紫','紅','黑','白'];
 const COLOR_BG   = { '紫':'#f3e8ff','紅':'#fee2e2','黑':'#e2e8f0','白':'#f8fafc' };
 const COLOR_TEXT = { '紫':'#6b21a8','紅':'#991b1b','黑':'#1e293b','白':'#334155' };
 const COLOR_EMOJI= { '紫':'💜','紅':'❤️','黑':'🖤','白':'🤍' };
+const COLOR_DOT_CLASS = { '紫':'purple','紅':'red','黑':'black','白':'white' };
 
 /* ════════════════════════════════════════════
    應用狀態
@@ -1504,6 +1925,8 @@ let records      = [];
 let packingCheckedItems = new Set();
 let packingTogglePending = new Set();
 let seriesQuickIndexEnabled = true;
+let industrialThemeEnabled = document.body.classList.contains('theme-industrial');
+let industrialThemeTouched = false;
 const PACKING_SELECTED_SHOP_KEY = 'jt-packing-selected-shop';
 let packingSelectedShop = '';
 let syncTimer    = null;
@@ -1547,12 +1970,43 @@ const shopsTextarea     = document.getElementById('shopsTextarea');
 const historyList       = document.getElementById('historyList');
 const summaryList       = document.getElementById('summaryList');
 const syncStatusEl      = document.getElementById('syncStatus');
+const industrialThemeInput = document.getElementById('industrialThemeEnabled');
+industrialThemeInput.checked = industrialThemeEnabled;
 
 /* ════════════════════════════════════════════
    工具函式
    ════════════════════════════════════════════ */
 function getProductGroup(name) {
     return categoryMapping[name] || "12. 其它綜合配件類";
+}
+
+function getColorMarkerMarkup(color) {
+    const dotClass = COLOR_DOT_CLASS[color];
+    if (!dotClass) return '';
+    return `<span class="color-emoji" aria-hidden="true">${COLOR_EMOJI[color]}</span><span class="color-dot color-dot-${dotClass}" aria-hidden="true"></span>`;
+}
+
+function applyIndustrialTheme(enabled) {
+    industrialThemeEnabled = enabled;
+    document.body.classList.toggle('theme-industrial', enabled);
+    industrialThemeInput.checked = enabled;
+    try {
+        localStorage.setItem('jt-industrial-theme', String(enabled));
+    } catch (error) {
+        console.warn('Unable to save industrial theme preference locally:', error);
+    }
+}
+
+async function syncIndustrialThemePreference() {
+    try {
+        if (!window.__firebaseReady) await window.__firebasePromise;
+        await window.FirebaseBackend.updateUiSettings({
+            industrialThemeEnabled
+        });
+    } catch (error) {
+        console.error('industrial theme sync error:', error);
+        showToast('⚠️ 介面已切換，但新版介面偏好未能同步至 Firebase：' + (error.message || '請檢查連線與 Firestore 規則'), 'error', 6000);
+    }
 }
 
 function createDefaultShopData() {
@@ -1727,6 +2181,11 @@ summaryList.addEventListener('keydown', event => {
 document.getElementById('seriesQuickIndexEnabled').addEventListener('change', function() {
     seriesQuickIndexEnabled = this.checked;
     renderSeriesQuickIndex();
+});
+industrialThemeInput.addEventListener('change', function() {
+    industrialThemeTouched = true;
+    applyIndustrialTheme(this.checked);
+    void syncIndustrialThemePreference();
 });
 document.getElementById('summaryShopSelectAll').addEventListener('click', () => setAllSummaryShopsVisible(true));
 document.getElementById('summaryShopSelectNone').addEventListener('click', () => setAllSummaryShopsVisible(false));
@@ -2201,7 +2660,7 @@ function buildPayload(action) {
             shops:    shopsTextarea.value,
             barcodes: finalBarcodes,
             database: shopDatabase,
-            uiSettings: { seriesQuickIndexEnabled }
+            uiSettings: { seriesQuickIndexEnabled, industrialThemeEnabled }
         }
     };
 }
@@ -2216,7 +2675,7 @@ async function saveSettingsToCloud(successMessage) {
             shops: shopsTextarea.value,
             barcodes: currentBarcodesRaw,
             database: shopDatabase,
-            uiSettings: { seriesQuickIndexEnabled }
+            uiSettings: { seriesQuickIndexEnabled, industrialThemeEnabled }
         });
     });
     settingsSaveQueue = savePromise.then(() => undefined, () => undefined);
@@ -2304,6 +2763,12 @@ async function loadSystem() {
             shops: defaultShops,
             barcodes: defaultBarcodes
         });
+        const savedIndustrialTheme = data.config?.uiSettings?.industrialThemeEnabled;
+        if (!industrialThemeTouched && typeof savedIndustrialTheme === 'boolean') {
+            applyIndustrialTheme(savedIndustrialTheme);
+        } else if (industrialThemeTouched) {
+            void syncIndustrialThemePreference();
+        }
         seriesQuickIndexEnabled = data.config?.uiSettings?.seriesQuickIndexEnabled !== false;
         document.getElementById('seriesQuickIndexEnabled').checked = seriesQuickIndexEnabled;
         packingCheckedItems = new Set(data && Array.isArray(data.packingChecked)
@@ -2621,10 +3086,10 @@ function renderMatrixTable() {
                 </colgroup>
                 <thead><tr>
                     <th style="text-align:left; padding-left:8px;">品項規格</th>
-                    <th class="clickable-th" data-group="${gEsc}" data-color="紫">${COLOR_EMOJI['紫']} 紫</th>
-                    <th class="clickable-th" data-group="${gEsc}" data-color="紅">${COLOR_EMOJI['紅']} 紅</th>
-                    <th class="clickable-th" data-group="${gEsc}" data-color="黑">${COLOR_EMOJI['黑']} 黑</th>
-                    <th class="clickable-th" data-group="${gEsc}" data-color="白">${COLOR_EMOJI['白']} 白</th>
+                    <th class="clickable-th" data-group="${gEsc}" data-color="紫">${getColorMarkerMarkup('紫')} 紫</th>
+                    <th class="clickable-th" data-group="${gEsc}" data-color="紅">${getColorMarkerMarkup('紅')} 紅</th>
+                    <th class="clickable-th" data-group="${gEsc}" data-color="黑">${getColorMarkerMarkup('黑')} 黑</th>
+                    <th class="clickable-th" data-group="${gEsc}" data-color="白">${getColorMarkerMarkup('白')} 白</th>
                     <th>📝 備註</th>
                 </tr></thead>
                 <tbody>`;
@@ -2655,14 +3120,15 @@ function renderMatrixTable() {
                 const qtyVal   = rec ? rec.qty : '';
                 const limitNum = (shopDatabase[shopName].suggestQty[prod][c] ?? 5);
                 const hasVal   = qtyVal !== '' && qtyVal > 0;
-                html += `<td>
+                const isOverLimit = hasVal && Number(qtyVal) > Number(limitNum);
+                html += `<td data-color="${c}">
                     <div class="cell-container">
-                        <input type="number" class="matrix-qty-input${hasVal ? ' has-value' : ''}"
+                        <input type="number" class="matrix-qty-input${hasVal ? ' has-value' : ''}${isOverLimit ? ' is-over-limit' : ''}"
                                id="inp_${prodId}_${c}"
                                inputmode="numeric" pattern="[0-9]*" min="0"
                                value="${qtyVal}"
                                data-prod="${prod}" data-color="${c}">
-                        <span class="limit-tag" title="點擊修改建議上限"
+                        <span class="limit-tag${isOverLimit ? ' is-over-limit' : ''}" title="${isOverLimit ? '已超過建議上限；點擊修改上限' : '點擊修改建議上限'}"
                               data-prod="${prod}" data-color="${c}" data-limit="${limitNum}">↑${limitNum}</span>
                     </div>
                 </td>`;
@@ -2774,6 +3240,10 @@ function renderMatrixTable() {
             const v = parseInt(this.value, 10);
             if (!isNaN(v) && v > 0) this.classList.add('has-value');
             else this.classList.remove('has-value');
+            const limit = Number(shopDatabase[shopSelect.value]?.suggestQty?.[this.dataset.prod]?.[this.dataset.color] ?? 5);
+            const isOverLimit = !isNaN(v) && v > limit;
+            this.classList.toggle('is-over-limit', isOverLimit);
+            this.parentElement.querySelector('.limit-tag')?.classList.toggle('is-over-limit', isOverLimit);
             // debounce 儲存
             clearTimeout(timer);
             timer = setTimeout(() => {
@@ -3045,6 +3515,20 @@ function renderPackingList() {
 
     const shop = packingSelectedShop;
     const shopRecords = activeRecords.filter(record => record.shop === shop);
+    const shopItemKeys = [...(itemKeysByShop.get(shop) || [])];
+    const completedItemCount = shopItemKeys.filter(itemKey => packingCheckedItems.has(itemKey)).length;
+    const packingProgress = shopItemKeys.length ? completedItemCount / shopItemKeys.length : 0;
+    const packingProgressMarkup = `<div class="packing-shop-progress" hidden>
+        <div class="packing-shop-progress-heading">
+            <span>理貨進度</span>
+            <span class="packing-shop-progress-value">${completedItemCount} / ${shopItemKeys.length} 項</span>
+        </div>
+        <div class="packing-shop-progress-track" role="progressbar" aria-label="理貨打包進度"
+             aria-valuemin="0" aria-valuemax="${Math.max(shopItemKeys.length, 1)}" aria-valuenow="${completedItemCount}"
+             aria-valuetext="${completedItemCount} / ${shopItemKeys.length} 項">
+            <div class="packing-shop-progress-fill" style="width:${packingProgress * 100}%"></div>
+        </div>
+    </div>`;
         const products = new Map();
         shopRecords.forEach(record => {
             const product = String(record.baseName || record.name || '未命名品項');
@@ -3083,9 +3567,9 @@ function renderPackingList() {
                 const itemKey = getPackingItemKey(shop, product, color);
                 const checked = packingCheckedItems.has(itemKey);
                 const pending = packingTogglePending.has(itemKey);
-                const colorLabel = COLORS.includes(color) ? `${COLOR_EMOJI[color]} ${color}色` : escapeHtml(color);
+                const colorLabel = COLORS.includes(color) ? `${getColorMarkerMarkup(color)} ${color}色` : escapeHtml(color);
                 return `<button type="button" class="packing-item${checked ? ' checked' : ''}" data-packing-key="${escapeHtml(itemKey)}" aria-pressed="${checked}"${pending ? ' disabled' : ''} style="background:${COLOR_BG[color] || '#f8fafc'};">
-                    <span>${checked ? '✅ 已完成 · ' : '☐ 待打包 · '}${colorLabel}</span>
+                    <span class="packing-item-label">${checked ? '✅ 已完成 · ' : '☐ 待打包 · '}${colorLabel}</span>
                     <strong>${productData.quantities.get(color)} 個</strong>
                 </button>`;
             }).join('');
@@ -3103,6 +3587,7 @@ function renderPackingList() {
 
     container.innerHTML = `<section class="packing-shop-group">
             <h2 class="shop-title packing-shop-title"><span>🏪 ${escapeHtml(shop)}</span>${completedShops.has(shop) ? '<span class="packing-shop-status">✅ 全店完成</span>' : ''}</h2>
+            ${packingProgressMarkup}
             ${productMarkup}
         </section>`;
 
@@ -3201,10 +3686,10 @@ function updateUI() {
                 if (!items[key]) return;
                 const pickKey = JSON.stringify([bType, key]);
                 const isChecked = checkedSummaryPickItems.has(pickKey);
-                summaryHtml += `<div class="summary-item-card${isChecked ? ' checked' : ''}" data-summary-pick-key="${escapeHtml(pickKey)}" data-pick-quantity="${items[key]}" role="button" tabindex="0" aria-pressed="${isChecked}"
+                summaryHtml += `<div class="summary-item-card${isChecked ? ' checked' : ''}" data-summary-pick-key="${escapeHtml(pickKey)}" data-pick-quantity="${items[key]}" data-color="${c}" role="button" tabindex="0" aria-pressed="${isChecked}"
                     style="background:${COLOR_BG[c]}; padding:7px 12px; border-radius:6px; display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <span style="font-weight:700; color:${COLOR_TEXT[c]}; font-size:13px;">${COLOR_EMOJI[c]} ${baseName}（${c}）</span>
-                    <span style="font-size:15px; font-weight:900; color:#111;">${items[key]} 個</span>
+                    <span class="summary-item-label" style="font-weight:700; color:${COLOR_TEXT[c]}; font-size:13px;">${getColorMarkerMarkup(c)} ${baseName}（${c}）</span>
+                    <span class="summary-item-qty" style="font-size:15px; font-weight:900; color:#111;">${items[key]} 個</span>
                 </div>`;
             });
         });
