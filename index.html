@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.9</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.10</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -1616,7 +1616,7 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
   import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-analytics.js";
   import {
-    getFirestore, doc, getDoc, setDoc, arrayUnion, arrayRemove, collection, query, where, getDocs, writeBatch, serverTimestamp
+    getFirestore, doc, getDocFromServer, setDoc, arrayUnion, arrayRemove, collection, query, where, getDocsFromServer, writeBatch, serverTimestamp, onSnapshot
   } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
 
   try {
@@ -1652,6 +1652,36 @@
       return /^\d{4}-\d{2}-\d{2}$/.test(createdDateKey) ? createdDateKey : fallbackDateKey;
     }
 
+    function ensureOnlineWrite() {
+      if (!navigator.onLine) {
+        throw new Error('裝置目前離線，已停止雲端寫入');
+      }
+    }
+
+    function encodeFirestoreKeyPart(value) {
+      return encodeURIComponent(String(value || '').trim()).replace(/\./g, '%2E');
+    }
+
+    function getTempRecordKey(record) {
+      return [
+        encodeFirestoreKeyPart(record.shop),
+        encodeFirestoreKeyPart(record.baseName || String(record.name || '').replace(/^\[[^\]]+\]\s*/, '').trim()),
+        encodeFirestoreKeyPart(record.color)
+      ].join('__');
+    }
+
+    function getLimitKey(shop, product, color) {
+      return [
+        encodeFirestoreKeyPart(shop),
+        encodeFirestoreKeyPart(product),
+        encodeFirestoreKeyPart(color)
+      ].join('__');
+    }
+
+    function getBarcodeKey(shop) {
+      return encodeFirestoreKeyPart(shop);
+    }
+
     window.FirebaseBackend = {
       app,
       analytics,
@@ -1661,7 +1691,7 @@
       async readAllData(defaults) {
         console.log("🔥 連線 Firestore 讀取中...");
         const configRef = doc(db, 'app_config', 'system');
-        const configSnap = await getDoc(configRef);
+        const configSnap = await getDocFromServer(configRef);
         let configData = {};
         if (configSnap.exists()) {
           configData = configSnap.data();
@@ -1682,10 +1712,9 @@
         }
 
         const tempRef = doc(db, 'temp_orders', 'current');
-        const tempSnap = await getDoc(tempRef);
+        const tempSnap = await getDocFromServer(tempRef);
         const tempData = tempSnap.exists() ? tempSnap.data() : {};
         let records = [];
-        records = tempData.records || [];
         const legacyPackingChecks = tempData.packingCheckedByDate || {};
         const legacyDates = Object.keys(legacyPackingChecks).sort();
         const latestLegacyDate = legacyDates.slice().reverse()
@@ -1702,20 +1731,185 @@
           }, { merge: true });
         }
 
+        const tempRecordsRef = collection(db, 'temp_records');
+        const tempRecordsSnap = await getDocsFromServer(tempRecordsRef);
+        const tempRecordMap = new Map();
+        tempRecordsSnap.forEach(docSnap => {
+          const record = docSnap.data();
+          if (record && typeof record === 'object') {
+            const normalized = {
+              ...record,
+              id: String(record.id || docSnap.id)
+            };
+            tempRecordMap.set(docSnap.id, normalized);
+            records.push(normalized);
+          }
+        });
+
+        const legacyRecords = Array.isArray(tempData.records) ? tempData.records : [];
+        const legacyTempMigrationBatch = writeBatch(db);
+        let legacyMigrationCount = 0;
+        legacyRecords.forEach(record => {
+          if (!record || !(Number(record.qty) > 0 || String(record.note || '').trim())) return;
+          const key = getTempRecordKey(record);
+          if (tempRecordMap.has(key)) return;
+          tempRecordMap.set(key, record);
+          legacyTempMigrationBatch.set(doc(db, 'temp_records', key), {
+            ...record,
+            id: String(record.id || key),
+            migratedFromLegacy: true,
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+          legacyMigrationCount++;
+        });
+        if (legacyMigrationCount > 0) {
+          await legacyTempMigrationBatch.commit();
+          records = Array.from(tempRecordMap.values());
+        }
+
+        const barcodeSnapshot = await getDocsFromServer(collection(db, 'settings_barcodes'));
+        const barcodeRules = {};
+        barcodeSnapshot.forEach(docSnap => {
+          const row = docSnap.data();
+          if (row?.shop && row?.rule) barcodeRules[String(row.shop)] = String(row.rule);
+        });
+
+        const limitSnapshot = await getDocsFromServer(collection(db, 'settings_limits'));
+        const limitRules = {};
+        limitSnapshot.forEach(docSnap => {
+          const row = docSnap.data();
+          if (!row?.shop || !row?.product || !row?.color) return;
+          if (!limitRules[row.shop]) limitRules[row.shop] = {};
+          if (!limitRules[row.shop][row.product]) limitRules[row.shop][row.product] = {};
+          limitRules[row.shop][row.product][row.color] = Number.isFinite(Number(row.limit))
+            ? Number(row.limit)
+            : 5;
+        });
+
+        let legacyDatabase = configData.database && typeof configData.database === 'object'
+          ? configData.database
+          : {};
+        if (legacyDatabase.default !== undefined) legacyDatabase = { ...legacyDatabase };
+
+        const migrationBatch = writeBatch(db);
+        let migrationCount = 0;
+        const legacyBarcodeLines = String(configData.barcodes || '').split('\n');
+        legacyBarcodeLines.forEach(line => {
+          const idx = line.indexOf('|');
+          if (idx < 0) return;
+          const shop = line.slice(0, idx).trim();
+          const rule = line.slice(idx + 1).trim();
+          if (!shop || !rule || barcodeRules[shop]) return;
+          barcodeRules[shop] = rule;
+          migrationBatch.set(doc(db, 'settings_barcodes', getBarcodeKey(shop)), {
+            shop,
+            rule,
+            migratedFromLegacy: true,
+            updatedAt: serverTimestamp()
+          }, { merge: true });
+          migrationCount++;
+        });
+
+        Object.entries(legacyDatabase).forEach(([shop, shopData]) => {
+          if (!shopData || typeof shopData !== 'object' || !shopData.suggestQty) return;
+          Object.entries(shopData.suggestQty).forEach(([product, colors]) => {
+            if (!colors || typeof colors !== 'object') return;
+            Object.entries(colors).forEach(([color, limit]) => {
+              if (!limitRules[shop]?.[product]?.[color]) {
+                const num = Number(limit);
+                if (!Number.isFinite(num) || num < 0) return;
+                if (!limitRules[shop]) limitRules[shop] = {};
+                if (!limitRules[shop][product]) limitRules[shop][product] = {};
+                limitRules[shop][product][color] = num;
+                migrationBatch.set(doc(db, 'settings_limits', getLimitKey(shop, product, color)), {
+                  shop,
+                  product,
+                  color,
+                  limit: num,
+                  migratedFromLegacy: true,
+                  updatedAt: serverTimestamp()
+                }, { merge: true });
+                migrationCount++;
+              }
+            });
+          });
+        });
+        if (migrationCount > 0) await migrationBatch.commit();
+
+        const normalizedDatabase = {};
+        const shops = String(configData.shops || defaults.shops.join('\n'))
+          .split('\n').map(value => value.trim()).filter(Boolean);
+        shops.forEach(shop => {
+          normalizedDatabase[shop] = {
+            barcode: barcodeRules[shop] || '店家條碼',
+            shopRule: legacyDatabase[shop]?.shopRule || '',
+            suggestQty: {}
+          };
+          Object.keys(limitRules[shop] || {}).forEach(product => {
+            normalizedDatabase[shop].suggestQty[product] = Object.fromEntries(
+              ['紫', '紅', '黑', '白'].map(color => [
+                color,
+                limitRules[shop][product][color] ?? 5
+              ])
+            );
+          });
+        });
+        Object.entries(legacyDatabase).forEach(([shop, shopData]) => {
+          if (!normalizedDatabase[shop] && shopData && typeof shopData === 'object') {
+            normalizedDatabase[shop] = {
+              barcode: barcodeRules[shop] || shopData.barcode || '店家條碼',
+              shopRule: shopData.shopRule || '',
+              suggestQty: shopData.suggestQty || {}
+            };
+          }
+        });
+        configData.database = normalizedDatabase;
+        if (Object.keys(barcodeRules).length > 0) {
+          configData.barcodes = Object.entries(barcodeRules)
+            .map(([shop, rule]) => `${shop}|${rule}`).join('\n');
+        }
+
         return { records, config: configData, packingChecked };
       },
 
     // 2. 即時同步暫存備貨單
     async saveToTempZone(records) {
+      ensureOnlineWrite();
       const tempRef = doc(db, 'temp_orders', 'current');
+      const tempRecordsRef = collection(db, 'temp_records');
+      const existingSnap = await getDocsFromServer(tempRecordsRef);
+      const incomingKeys = new Set();
+      const batch = writeBatch(db);
+
+      records.forEach(record => {
+        if (!record || !(Number(record.qty) > 0 || String(record.note || '').trim())) return;
+        const key = getTempRecordKey(record);
+        incomingKeys.add(key);
+        batch.set(doc(db, 'temp_records', key), {
+          ...record,
+          id: String(record.id || key),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      });
+
+      existingSnap.forEach(docSnap => {
+        if (!incomingKeys.has(docSnap.id)) {
+          batch.delete(doc(db, 'temp_records', docSnap.id));
+        }
+      });
+
+      await batch.commit();
       await setDoc(tempRef, {
-        records: records,
+        records: records.filter(record =>
+          record && (Number(record.qty) > 0 || String(record.note || '').trim())
+        ),
         updatedAt: serverTimestamp()
       }, { merge: true });
       return { status: "SUCCESS" };
     },
 
     async updatePackingCheck(itemKey, checked) {
+      ensureOnlineWrite();
       const tempRef = doc(db, 'temp_orders', 'current');
       await setDoc(tempRef, {
         packingChecked: checked ? arrayUnion(itemKey) : arrayRemove(itemKey),
@@ -1724,8 +1918,102 @@
       return { status: "SUCCESS" };
     },
 
+    subscribeToTempZone(callback) {
+      return onSnapshot(collection(db, 'temp_records'), snapshot => {
+        if (snapshot.metadata.fromCache) return;
+        const records = [];
+        snapshot.forEach(docSnap => {
+          const record = docSnap.data();
+          if (record && typeof record === 'object') {
+            records.push({ ...record, id: String(record.id || docSnap.id) });
+          }
+        });
+        callback(records);
+      });
+    },
+
+    async updateLimit(shop, product, color, limit) {
+      ensureOnlineWrite();
+      const num = Number(limit);
+      if (!shop || !product || !color || !Number.isFinite(num) || num < 0) {
+        throw new Error("上限資料不完整或格式無效");
+      }
+      await setDoc(doc(db, 'settings_limits', getLimitKey(shop, product, color)), {
+        shop,
+        product,
+        color,
+        limit: num,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      return { status: "SUCCESS" };
+    },
+
+    async updateLimits(entries) {
+      ensureOnlineWrite();
+      if (!Array.isArray(entries) || entries.length === 0) return { status: "SUCCESS" };
+      const batch = writeBatch(db);
+      entries.forEach(entry => {
+        const num = Number(entry.limit);
+        if (!entry.shop || !entry.product || !entry.color || !Number.isFinite(num) || num < 0) return;
+        batch.set(doc(db, 'settings_limits', getLimitKey(entry.shop, entry.product, entry.color)), {
+          shop: entry.shop,
+          product: entry.product,
+          color: entry.color,
+          limit: num,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      });
+      await batch.commit();
+      return { status: "SUCCESS" };
+    },
+
+    async updateBarcodeRules(rules) {
+      ensureOnlineWrite();
+      if (!rules || typeof rules !== 'object') return { status: "SUCCESS" };
+      const batch = writeBatch(db);
+      Object.entries(rules).forEach(([shop, rule]) => {
+        if (!shop) return;
+        batch.set(doc(db, 'settings_barcodes', getBarcodeKey(shop)), {
+          shop,
+          rule: String(rule || '店家條碼'),
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      });
+      await batch.commit();
+      return { status: "SUCCESS" };
+    },
+
+    subscribeToSettings(callback) {
+      let limits = [];
+      let barcodes = [];
+      const apply = () => callback({ limits: [...limits], barcodes: [...barcodes] });
+      const unsubscribeLimits = onSnapshot(collection(db, 'settings_limits'), snapshot => {
+        if (snapshot.metadata.fromCache) return;
+        limits = [];
+        snapshot.forEach(docSnap => {
+          const row = docSnap.data();
+          if (row?.shop && row?.product && row?.color) limits.push(row);
+        });
+        apply();
+      });
+      const unsubscribeBarcodes = onSnapshot(collection(db, 'settings_barcodes'), snapshot => {
+        if (snapshot.metadata.fromCache) return;
+        barcodes = [];
+        snapshot.forEach(docSnap => {
+          const row = docSnap.data();
+          if (row?.shop && row?.rule) barcodes.push(row);
+        });
+        apply();
+      });
+      return () => {
+        unsubscribeLimits();
+        unsubscribeBarcodes();
+      };
+    },
+
     // 3. 儲存出貨歷史紀錄（手動存檔）
     async writeToHistoryZone(records, config) {
+      ensureOnlineWrite();
       const validRecords = records.filter(r => (Number(r.qty) || 0) > 0 || (r.note && r.note.trim() !== ""));
       if (validRecords.length === 0) {
         throw new Error("目前沒有任何抄貨數據，無法存檔！");
@@ -1773,6 +2061,7 @@
 
     // 4. 儲存後台設定
     async updateSettingsZone(config) {
+      ensureOnlineWrite();
       const configRef = doc(db, 'app_config', 'system');
       await setDoc(configRef, {
         products: config.products,
@@ -1782,10 +2071,42 @@
         uiSettings: config.uiSettings,
         updatedAt: serverTimestamp()
       });
+
+      const barcodeLines = String(config.barcodes || '').split('\n');
+      const barcodeRules = {};
+      barcodeLines.forEach(line => {
+        const idx = line.indexOf('|');
+        if (idx < 0) return;
+        const shop = line.slice(0, idx).trim();
+        const rule = line.slice(idx + 1).trim();
+        if (shop && rule) barcodeRules[shop] = rule;
+      });
+      await window.FirebaseBackend.updateBarcodeRules(barcodeRules);
+
+      const limitBatch = writeBatch(db);
+      let limitCount = 0;
+      Object.entries(config.database || {}).forEach(([shop, shopData]) => {
+        Object.entries(shopData?.suggestQty || {}).forEach(([product, colors]) => {
+          Object.entries(colors || {}).forEach(([color, limit]) => {
+            const num = Number(limit);
+            if (!shop || !product || !color || !Number.isFinite(num) || num < 0) return;
+            limitBatch.set(doc(db, 'settings_limits', getLimitKey(shop, product, color)), {
+              shop,
+              product,
+              color,
+              limit: num,
+              updatedAt: serverTimestamp()
+            }, { merge: true });
+            limitCount++;
+          });
+        });
+      });
+      if (limitCount > 0) await limitBatch.commit();
       return { status: "SUCCESS" };
     },
 
     async updateUiSettings(uiSettings) {
+      ensureOnlineWrite();
       const configRef = doc(db, 'app_config', 'system');
       await setDoc(configRef, {
         uiSettings,
@@ -1806,7 +2127,7 @@
       }
 
       const q = query(collection(db, 'history_orders'), ...constraints);
-      const snapshot = await getDocs(q);
+      const snapshot = await getDocsFromServer(q);
 
       let orders = [];
       let total = 0;
@@ -1930,6 +2251,8 @@ let industrialThemeTouched = false;
 const PACKING_SELECTED_SHOP_KEY = 'jt-packing-selected-shop';
 let packingSelectedShop = '';
 let syncTimer    = null;
+let unsubscribeTempRecords = null;
+let unsubscribeSettings = null;
 let currentBarcodesRaw = defaultBarcodes.join('\n');
 let collapsedGroupsByShop = {};
 const SUMMARY_HIDDEN_SHOPS_KEY = 'jt-summary-hidden-shops';
@@ -2632,7 +2955,7 @@ function renderHistoryProductPieChart(products) {
 /* ════════════════════════════════════════════
    雲端同步（帶 debounce，避免高頻觸發）
    ════════════════════════════════════════════ */
-function buildPayload(action) {
+function buildPayload() {
     const barcodeRulesArray = [];
     const rows = document.querySelectorAll('#barcodeRulesContainer .barcode-rule-row');
     if (rows.length > 0) {
@@ -2653,7 +2976,6 @@ function buildPayload(action) {
     const finalBarcodes = barcodeRulesArray.join('\n');
     
     return {
-        action: action, // 確保 action 有確實帶入 ("saveHistory", "saveSettings", 或自動暫存)
         records: records,
         config: {
             products: productsTextarea.value,
@@ -2668,6 +2990,10 @@ function buildPayload(action) {
 let settingsSaveQueue = Promise.resolve();
 
 async function saveSettingsToCloud(successMessage) {
+    if (!navigator.onLine) {
+        showToast('⚠️ 裝置目前離線，設定未寫入雲端', 'warning', 4000);
+        return false;
+    }
     const savePromise = settingsSaveQueue.then(async () => {
         if (!window.__firebaseReady) await window.__firebasePromise;
         await window.FirebaseBackend.updateSettingsZone({
@@ -2694,6 +3020,11 @@ async function saveSettingsToCloud(successMessage) {
 function saveAll() {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(async () => {
+        if (!navigator.onLine) {
+            setSyncStatus('error', '❌ 裝置目前離線：已停止雲端寫入');
+            showToast('⚠️ 裝置目前離線，紀錄未寫入雲端', 'warning', 4000);
+            return;
+        }
         setSyncStatus('syncing', '⏳ 正在即時同步至 Firebase...');
         try {
             if (!window.__firebaseReady) await window.__firebasePromise;
@@ -2708,6 +3039,10 @@ function saveAll() {
 
 /* ── 手動存檔 ── */
 document.getElementById('manualSyncBtn').addEventListener('click', async function() {
+    if (!navigator.onLine) {
+        showToast('⚠️ 裝置目前離線，無法存檔今日抄貨', 'warning', 4000);
+        return;
+    }
     if (records.length === 0) {
         showToast('⚠️ 目前沒有任何抄貨數據，無法存檔！', 'warning');
         return;
@@ -2740,7 +3075,7 @@ document.getElementById('manualSyncBtn').addEventListener('click', async functio
 
         this.innerHTML = '⏳ 儲存中...';
         if (!window.__firebaseReady) await window.__firebasePromise;
-        const res = await window.FirebaseBackend.writeToHistoryZone(records, buildPayload('saveHistory').config);
+        const res = await window.FirebaseBackend.writeToHistoryZone(records, buildPayload().config);
         showToast('✅ ' + (res.message || '今日抄貨已成功儲存至 Firebase！'), 'success');
     } catch (err) {
         console.error('manual sync error:', err);
@@ -2758,6 +3093,54 @@ async function loadSystem() {
     setSyncStatus('syncing', '🔍 正在連線 Firebase 資料庫...');
     try {
         if (!window.__firebaseReady) await window.__firebasePromise;
+        if (!unsubscribeTempRecords) {
+            unsubscribeTempRecords = window.FirebaseBackend.subscribeToTempZone(remoteRecords => {
+                const recordMap = new Map();
+                remoteRecords.forEach(record => {
+                    const key = `${record.shop}__${record.baseName || ''}__${record.color || ''}`;
+                    recordMap.set(key, record);
+                });
+                records = Array.from(recordMap.values());
+                updateUI();
+            });
+        }
+        if (!unsubscribeSettings) {
+            unsubscribeSettings = window.FirebaseBackend.subscribeToSettings(remoteSettings => {
+                let settingsChanged = false;
+                remoteSettings.barcodes.forEach(row => {
+                    if (!row?.shop || !row?.rule) return;
+                    if (!shopDatabase[row.shop]) shopDatabase[row.shop] = createDefaultShopData();
+                    if (shopDatabase[row.shop].barcode !== row.rule) settingsChanged = true;
+                    shopDatabase[row.shop].barcode = row.rule;
+                });
+                if (remoteSettings.barcodes.length > 0) {
+                    currentBarcodesRaw = remoteSettings.barcodes
+                        .map(row => `${row.shop}|${row.rule}`)
+                        .join('\n');
+                    settingsChanged = true;
+                }
+                remoteSettings.limits.forEach(row => {
+                    if (!row?.shop || !row?.product || !row?.color) return;
+                    if (!shopDatabase[row.shop]) shopDatabase[row.shop] = createDefaultShopData();
+                    if (!shopDatabase[row.shop].suggestQty[row.product]) {
+                        shopDatabase[row.shop].suggestQty[row.product] = createDefaultSuggestQty();
+                    }
+                    const limit = Number(row.limit);
+                    if (Number.isFinite(limit) && limit >= 0 &&
+                        shopDatabase[row.shop].suggestQty[row.product][row.color] !== limit) {
+                        settingsChanged = true;
+                        shopDatabase[row.shop].suggestQty[row.product][row.color] = limit;
+                    }
+                });
+                if (settingsChanged) {
+                    renderBarcodeRulesUI();
+                    renderShopRulesUI();
+                    renderMatrixTable();
+                    updateShopInfoPanel();
+                    updateUI();
+                }
+            });
+        }
         const data = await window.FirebaseBackend.readAllData({
             products: defaultProducts,
             shops: defaultShops,
@@ -2802,17 +3185,7 @@ async function loadSystem() {
         setSyncStatus('synced', '🟢 已成功載入 Firebase 資料庫');
     } catch (err) {
         console.error('loadSystem error:', err);
-        productsTextarea.value = defaultProducts.join('\n');
-        shopsTextarea.value    = defaultShops.join('\n');
-        currentBarcodesRaw     = defaultBarcodes.join('\n');
-        baseProducts = defaultProducts;
-        baseShops    = defaultShops;
-        buildShopSelectOptions();
-        renderBarcodeRulesUI();
-        renderShopRulesUI();
-        renderMatrixTable();
-        updateUI();
-        setSyncStatus('error', '❌ 無法載入 Firebase 資料庫（離線模式，請確認 Firestore 權限規則）');
+        setSyncStatus('error', '❌ 無法連線 Firebase；已停止載入與寫入，未套用預設資料或離線快取');
     }
 }
 
@@ -3210,7 +3583,13 @@ function renderMatrixTable() {
                 }
             });
             renderMatrixTable();
-            await saveSettingsToCloud(`✅ 已將群組「${gName}」上限設為 ${num} 並同步雲端`);
+            const entries = [];
+            baseProducts.forEach(prod => {
+                if (getProductGroup(prod) !== gName) return;
+                COLORS.forEach(color => entries.push({ shop: shopName, product: prod, color, limit: num }));
+            });
+            await window.FirebaseBackend.updateLimits(entries);
+            showToast(`✅ 已將群組「${gName}」上限設為 ${num} 並同步雲端`, 'success', 2500);
         });
     });
 
@@ -3228,7 +3607,13 @@ function renderMatrixTable() {
             if (isNaN(num) || num < 0) return;
             COLORS.forEach(c => shopDatabase[shopName].suggestQty[prod][c] = num);
             renderMatrixTable();
-            await saveSettingsToCloud(`✅ ${prod} 全色系上限已更新並同步雲端`);
+            await window.FirebaseBackend.updateLimits(COLORS.map(color => ({
+                shop: shopName,
+                product: prod,
+                color,
+                limit: num
+            })));
+            showToast(`✅ ${prod} 全色系上限已更新並同步雲端`, 'success', 2500);
         });
     });
     
@@ -3328,7 +3713,8 @@ async function quickEditSingleLimit(prod, color, currentVal) {
     if (isNaN(num) || num < 0) { showToast('請輸入有效的正整數', 'warning'); return; }
     shopDatabase[shopName].suggestQty[prod][color] = num;
     renderMatrixTable();
-    await saveSettingsToCloud(`✅ 已更新 ${prod}（${color}）上限為 ${num} 並同步雲端`);
+    await window.FirebaseBackend.updateLimit(shopName, prod, color, num);
+    showToast(`✅ 已更新 ${prod}（${color}）上限為 ${num} 且已同步雲端`, 'success', 2500);
 }
 
 async function bulkEditGroupLimit(groupName, color) {
@@ -3350,7 +3736,15 @@ async function bulkEditGroupLimit(groupName, color) {
         shopDatabase[shopName].suggestQty[prod][color] = num;
     });
     renderMatrixTable();
-    await saveSettingsToCloud(`✅ 整組「${groupName}」${color}色上限已更新為 ${num} 並同步雲端`);
+    await window.FirebaseBackend.updateLimits(
+        baseProducts.filter(prod => getProductGroup(prod) === groupName).map(prod => ({
+            shop: shopName,
+            product: prod,
+            color,
+            limit: num
+        }))
+    );
+    showToast(`✅ 整組「${groupName}」${color}色上限已更新為 ${num} 且已同步雲端`, 'success', 2500);
 }
 
 // 修改 updateQtyFromGrid 內的 ID 生成部分
@@ -3871,6 +4265,14 @@ function insertText(text) {
     currentInput.dispatchEvent(new Event('input', { bubbles: true }));
 }
 /* 啟動系統 */
+window.addEventListener('offline', function() {
+    setSyncStatus('error', '❌ 裝置已離線：雲端讀取與寫入已停止');
+    showToast('⚠️ 裝置已離線，雲端同步已停止', 'warning', 5000);
+});
+window.addEventListener('online', function() {
+    setSyncStatus('syncing', '🔄 網路已恢復，正在重新載入 Firebase...');
+    loadSystem();
+});
 loadSystem();
     
 </script>
