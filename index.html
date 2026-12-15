@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.10</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.9</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -770,6 +770,7 @@
         .history-shop-delete:focus-visible { outline: 2px solid #dc2626; outline-offset: 2px; }
 
         .history-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .history-date-range { display: contents; }
         .history-filters label { font-size: 12px; }
         .history-filters input, .history-filters select { margin-bottom: 0; }
         .history-shop-options { max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; background: #f8fafc; }
@@ -942,6 +943,21 @@
             .grid-remark-input { width: 70px; font-size: 12px; }
             .prod-name-td { font-size: 12px; }
             .history-filters { grid-template-columns: 1fr; }
+            .history-date-range {
+                display: grid;
+                width: 100%;
+                box-sizing: border-box;
+                grid-column: 1 / -1;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+            }
+            .history-date-range > div,
+            .history-date-range input {
+                width: 100%;
+                min-width: 0;
+                max-width: 100%;
+                box-sizing: border-box;
+            }
             .stock-pick-toolbar { gap: 6px; padding: 7px; }
             .stock-pick-progress { padding: 7px; }
             .stock-pick-progress-heading { gap: 4px; font-size: 12px; }
@@ -1491,13 +1507,15 @@
         <h1>🧾 歷史訂單查詢</h1>
         <div class="card">
             <div class="history-filters">
-                <div>
-                    <label for="historyStartDate">開始日期（留白不限）</label>
-                    <input id="historyStartDate" type="date">
-                </div>
-                <div>
-                    <label for="historyEndDate">結束日期（留白不限）</label>
-                    <input id="historyEndDate" type="date">
+                <div class="history-date-range">
+                    <div>
+                        <label for="historyStartDate">開始日期（留白不限）</label>
+                        <input id="historyStartDate" type="date">
+                    </div>
+                    <div>
+                        <label for="historyEndDate">結束日期（留白不限）</label>
+                        <input id="historyEndDate" type="date">
+                    </div>
                 </div>
                 <div>
                     <label for="historyShopMode">店家範圍</label>
