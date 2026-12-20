@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.10</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.9</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -2625,6 +2625,16 @@ function saveSummaryPickProgress() {
     }
 }
 
+function clearSummaryPickCheckForRecord(shopName, prod, color) {
+    if (!shopName || !prod || !color) return;
+    const barcodeRule = (shopDatabase[shopName] && shopDatabase[shopName].barcode) || '店家條碼';
+    const itemName = `[${color}] ${prod}`;
+    const pickKey = JSON.stringify([barcodeRule, itemName]);
+    if (checkedSummaryPickItems.delete(pickKey)) {
+        saveSummaryPickProgress();
+    }
+}
+
 function clearSummaryPickProgress() {
     checkedSummaryPickItems.clear();
     try {
@@ -3827,6 +3837,11 @@ function updateQtyFromGrid(prod, color, value) {
     if (!shopName) return;
     const qty = parseInt(value, 10);
     const existingRecord = records.find(r => r.shop === shopName && r.baseName === prod && r.color === color);
+    const oldQty = existingRecord ? (Number(existingRecord.qty) || 0) : 0;
+    const validQty = Number.isFinite(qty) ? Math.max(0, qty) : 0;
+    if (oldQty !== validQty) {
+        clearSummaryPickCheckForRecord(shopName, prod, color);
+    }
     const existingNote = getSavedNoteValue(shopName, prod);
     const createdDateKey = existingRecord
         ? getRecordCreatedDateKey(existingRecord)
@@ -3839,14 +3854,14 @@ function updateQtyFromGrid(prod, color, value) {
     // 移除舊紀錄：同一店家、品項、顏色只能有一筆（不論舊紀錄是用何種日期生成的 ID）
     records = records.filter(r => !(r.shop === shopName && r.baseName === prod && r.color === color));
     
-    if (!isNaN(qty) && qty > 0 || existingNote) {
+    if (validQty > 0 || existingNote) {
         records.push({
             id: uniqueId, // 使用含日期的 ID
             shop: shopName,
             name: `[${color}] ${prod}`,
             baseName: prod,
             color,
-            qty,
+            qty: validQty,
             isReturn: false,
             note: existingNote,
             timestamp: new Date().toLocaleString("zh-TW", {timeZone: "Asia/Taipei"}),
