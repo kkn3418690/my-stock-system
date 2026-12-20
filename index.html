@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.9</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.10</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -1625,7 +1625,7 @@
     setTimeout(() => {
       if (!window.__firebaseReady) {
         console.warn("⚠️ Firebase 連線等待逾時 (6秒)");
-        reject(new Error("Firebase 連線逾時，請檢查網路或 Firestore 規則權限"));
+        reject(new Error("Firebase 連線逾時，請檢查網路或 Realtime Database Rules 權限"));
       }
     }, 6000);
   });
@@ -1634,8 +1634,11 @@
   import { initializeApp } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js";
   import { getAnalytics } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-analytics.js";
   import {
-    getFirestore, doc, getDocFromServer, setDoc, arrayUnion, arrayRemove, collection, query, where, getDocsFromServer, writeBatch, serverTimestamp, onSnapshot
+    getFirestore, doc, getDocFromServer, collection, getDocsFromServer
   } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
+  import {
+    getDatabase, ref, get, set, update, remove, onValue, serverTimestamp as realtimeServerTimestamp
+  } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-database.js";
 
   try {
     const firebaseConfig = {
@@ -1643,6 +1646,7 @@
       authDomain: "jun-tai.firebaseapp.com",
       projectId: "jun-tai",
       storageBucket: "jun-tai.firebasestorage.app",
+      databaseURL: "https://jun-tai-default-rtdb.asia-southeast1.firebasedatabase.app",
       messagingSenderId: "687884864539",
       appId: "1:687884864539:web:f443710e1ec31c4cd43cbe",
       measurementId: "G-DTN6LCXZNM"
@@ -1656,6 +1660,7 @@
       console.warn("Analytics 略過（當前環境未支援或受限）：", e);
     }
     const db = getFirestore(app);
+    const rtdb = getDatabase(app);
 
     function getLocalDateKey() {
       const now = new Date();
@@ -1674,6 +1679,51 @@
       if (!navigator.onLine) {
         throw new Error('裝置目前離線，已停止雲端寫入');
       }
+    }
+
+    async function migrateFirestoreToRealtimeDatabase() {
+      const markerRef = ref(rtdb, 'migrationStatus/fromFirestore');
+      const markerSnap = await get(markerRef);
+      if (markerSnap.exists() && markerSnap.val()?.status === 'done') return;
+
+      const updates = {};
+      const sourceConfigSnap = await getDocFromServer(doc(db, 'app_config', 'system'));
+      if (sourceConfigSnap.exists()) {
+        updates['app_config/system'] = sourceConfigSnap.data();
+      }
+
+      const sourceTempSnap = await getDocFromServer(doc(db, 'temp_orders', 'current'));
+      if (sourceTempSnap.exists()) {
+        updates['temp_orders/current'] = sourceTempSnap.data();
+      }
+
+      const tempRecordsSnap = await getDocsFromServer(collection(db, 'temp_records'));
+      tempRecordsSnap.forEach(docSnap => {
+        updates[`temp_records/${docSnap.id}`] = docSnap.data();
+      });
+
+      const barcodeSnapshot = await getDocsFromServer(collection(db, 'settings_barcodes'));
+      barcodeSnapshot.forEach(docSnap => {
+        updates[`settings_barcodes/${docSnap.id}`] = docSnap.data();
+      });
+
+      const limitSnapshot = await getDocsFromServer(collection(db, 'settings_limits'));
+      limitSnapshot.forEach(docSnap => {
+        updates[`settings_limits/${docSnap.id}`] = docSnap.data();
+      });
+
+      const historySnapshot = await getDocsFromServer(collection(db, 'history_orders'));
+      historySnapshot.forEach(docSnap => {
+        updates[`history_orders/${docSnap.id}`] = docSnap.data();
+      });
+
+      await update(ref(rtdb), updates);
+      await set(markerRef, {
+        status: 'done',
+        migratedAt: realtimeServerTimestamp(),
+        source: 'firestore'
+      });
+      console.log('✅ 已完成 Firestore → Realtime Database 資料移轉');
     }
 
     function encodeFirestoreKeyPart(value) {
@@ -1704,113 +1754,117 @@
       app,
       analytics,
       db,
+      rtdb,
 
       // 1. 讀取所有資料（設定與暫存備貨清單）
       async readAllData(defaults) {
-        console.log("🔥 連線 Firestore 讀取中...");
-        const configRef = doc(db, 'app_config', 'system');
-        const configSnap = await getDocFromServer(configRef);
-        let configData = {};
-        if (configSnap.exists()) {
-          configData = configSnap.data();
-          console.log("✅ 成功讀取現有 Firestore 設定");
-        } else {
-          // 首次初始化：自動將預設資料存入 Firestore
-          console.log("📝 首次初始化：寫入預設品項與店家設定至 Firestore...");
+        console.log("🔥 連線 Realtime Database 讀取中...");
+        try {
+          await migrateFirestoreToRealtimeDatabase();
+        } catch (error) {
+          console.warn("⚠️ Firestore → RTDB 移轉未完成，將繼續讀取 RTDB：", error);
+        }
+
+        const configRef = ref(rtdb, 'app_config/system');
+        const configSnap = await get(configRef);
+        let configData = configSnap.exists() ? (configSnap.val() || {}) : {};
+        if (!configSnap.exists()) {
+          console.log("📝 首次初始化：寫入預設品項與店家設定至 Realtime Database...");
           configData = {
             products: defaults.products.join('\n'),
             shops: defaults.shops.join('\n'),
             barcodes: defaults.barcodes.join('\n'),
             database: { default: 5 },
             uiSettings: { seriesQuickIndexEnabled: true, industrialThemeEnabled: false },
-            updatedAt: serverTimestamp()
+            updatedAt: realtimeServerTimestamp()
           };
-          await setDoc(configRef, configData);
-          console.log("✅ 首次設定已成功寫入 Firestore！");
+          await set(configRef, configData);
+          console.log("✅ 首次設定已成功寫入 Realtime Database！");
         }
 
-        const tempRef = doc(db, 'temp_orders', 'current');
-        const tempSnap = await getDocFromServer(tempRef);
-        const tempData = tempSnap.exists() ? tempSnap.data() : {};
+        const tempRef = ref(rtdb, 'temp_orders/current');
+        const tempSnap = await get(tempRef);
+        const tempData = tempSnap.exists() ? (tempSnap.val() || {}) : {};
         let records = [];
         const legacyPackingChecks = tempData.packingCheckedByDate || {};
         const legacyDates = Object.keys(legacyPackingChecks).sort();
         const latestLegacyDate = legacyDates.slice().reverse()
           .find(date => Array.isArray(legacyPackingChecks[date]));
-        const packingChecked = Array.isArray(tempData.packingChecked)
-          ? tempData.packingChecked.filter(key => typeof key === 'string')
-          : (latestLegacyDate
-            ? legacyPackingChecks[latestLegacyDate].filter(key => typeof key === 'string')
-            : []);
+        const packingCheckedRaw = Array.isArray(tempData.packingChecked)
+          ? tempData.packingChecked
+          : (tempData.packingChecked && typeof tempData.packingChecked === 'object'
+            ? Object.values(tempData.packingChecked)
+            : (latestLegacyDate ? legacyPackingChecks[latestLegacyDate] : []));
+        const packingChecked = packingCheckedRaw.filter(key => typeof key === 'string');
         if (!Array.isArray(tempData.packingChecked) && latestLegacyDate) {
-          await setDoc(tempRef, {
-            packingChecked,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
+          await update(tempRef, { packingChecked, updatedAt: realtimeServerTimestamp() });
         }
 
-        const tempRecordsRef = collection(db, 'temp_records');
-        const tempRecordsSnap = await getDocsFromServer(tempRecordsRef);
+        const tempRecordsRef = ref(rtdb, 'temp_records');
+        const tempRecordsSnap = await get(tempRecordsRef);
         const tempRecordMap = new Map();
-        tempRecordsSnap.forEach(docSnap => {
-          const record = docSnap.data();
+        if (tempRecordsSnap.exists()) {
+          Object.entries(tempRecordsSnap.val() || {}).forEach(([key, record]) => {
           if (record && typeof record === 'object') {
             const normalized = {
               ...record,
-              id: String(record.id || docSnap.id)
+              id: String(record.id || key)
             };
-            tempRecordMap.set(docSnap.id, normalized);
+            tempRecordMap.set(key, normalized);
             records.push(normalized);
           }
-        });
+          });
+        }
 
         const legacyRecords = Array.isArray(tempData.records) ? tempData.records : [];
-        const legacyTempMigrationBatch = writeBatch(db);
         let legacyMigrationCount = 0;
+        const legacyTempUpdates = {};
         legacyRecords.forEach(record => {
           if (!record || !(Number(record.qty) > 0 || String(record.note || '').trim())) return;
           const key = getTempRecordKey(record);
           if (tempRecordMap.has(key)) return;
           tempRecordMap.set(key, record);
-          legacyTempMigrationBatch.set(doc(db, 'temp_records', key), {
+          legacyTempUpdates[`temp_records/${key}`] = {
             ...record,
             id: String(record.id || key),
             migratedFromLegacy: true,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
+            updatedAt: realtimeServerTimestamp()
+          };
           legacyMigrationCount++;
         });
         if (legacyMigrationCount > 0) {
-          await legacyTempMigrationBatch.commit();
+          await update(ref(rtdb), legacyTempUpdates);
           records = Array.from(tempRecordMap.values());
         }
 
-        const barcodeSnapshot = await getDocsFromServer(collection(db, 'settings_barcodes'));
+        const barcodeSnapshot = await get(ref(rtdb, 'settings_barcodes'));
         const barcodeRules = {};
-        barcodeSnapshot.forEach(docSnap => {
-          const row = docSnap.data();
-          if (row?.shop && row?.rule) barcodeRules[String(row.shop)] = String(row.rule);
-        });
+        if (barcodeSnapshot.exists()) {
+          Object.values(barcodeSnapshot.val() || {}).forEach(row => {
+            if (row?.shop && row?.rule) barcodeRules[String(row.shop)] = String(row.rule);
+          });
+        }
 
-        const limitSnapshot = await getDocsFromServer(collection(db, 'settings_limits'));
+        const limitSnapshot = await get(ref(rtdb, 'settings_limits'));
         const limitRules = {};
-        limitSnapshot.forEach(docSnap => {
-          const row = docSnap.data();
-          if (!row?.shop || !row?.product || !row?.color) return;
-          if (!limitRules[row.shop]) limitRules[row.shop] = {};
-          if (!limitRules[row.shop][row.product]) limitRules[row.shop][row.product] = {};
-          limitRules[row.shop][row.product][row.color] = Number.isFinite(Number(row.limit))
-            ? Number(row.limit)
-            : 5;
-        });
+        if (limitSnapshot.exists()) {
+          Object.values(limitSnapshot.val() || {}).forEach(row => {
+            if (!row?.shop || !row?.product || !row?.color) return;
+            if (!limitRules[row.shop]) limitRules[row.shop] = {};
+            if (!limitRules[row.shop][row.product]) limitRules[row.shop][row.product] = {};
+            limitRules[row.shop][row.product][row.color] = Number.isFinite(Number(row.limit))
+              ? Number(row.limit)
+              : 5;
+          });
+        }
 
         let legacyDatabase = configData.database && typeof configData.database === 'object'
           ? configData.database
           : {};
         if (legacyDatabase.default !== undefined) legacyDatabase = { ...legacyDatabase };
 
-        const migrationBatch = writeBatch(db);
         let migrationCount = 0;
+        const migrationUpdates = {};
         const legacyBarcodeLines = String(configData.barcodes || '').split('\n');
         legacyBarcodeLines.forEach(line => {
           const idx = line.indexOf('|');
@@ -1819,12 +1873,12 @@
           const rule = line.slice(idx + 1).trim();
           if (!shop || !rule || barcodeRules[shop]) return;
           barcodeRules[shop] = rule;
-          migrationBatch.set(doc(db, 'settings_barcodes', getBarcodeKey(shop)), {
+          migrationUpdates[`settings_barcodes/${getBarcodeKey(shop)}`] = {
             shop,
             rule,
             migratedFromLegacy: true,
-            updatedAt: serverTimestamp()
-          }, { merge: true });
+            updatedAt: realtimeServerTimestamp()
+          };
           migrationCount++;
         });
 
@@ -1839,20 +1893,20 @@
                 if (!limitRules[shop]) limitRules[shop] = {};
                 if (!limitRules[shop][product]) limitRules[shop][product] = {};
                 limitRules[shop][product][color] = num;
-                migrationBatch.set(doc(db, 'settings_limits', getLimitKey(shop, product, color)), {
+                migrationUpdates[`settings_limits/${getLimitKey(shop, product, color)}`] = {
                   shop,
                   product,
                   color,
                   limit: num,
                   migratedFromLegacy: true,
-                  updatedAt: serverTimestamp()
-                }, { merge: true });
+                  updatedAt: realtimeServerTimestamp()
+                };
                 migrationCount++;
               }
             });
           });
         });
-        if (migrationCount > 0) await migrationBatch.commit();
+        if (migrationCount > 0) await update(ref(rtdb), migrationUpdates);
 
         const normalizedDatabase = {};
         const shops = String(configData.shops || defaults.shops.join('\n'))
@@ -1893,59 +1947,58 @@
     // 2. 即時同步暫存備貨單
     async saveToTempZone(records) {
       ensureOnlineWrite();
-      const tempRef = doc(db, 'temp_orders', 'current');
-      const tempRecordsRef = collection(db, 'temp_records');
-      const existingSnap = await getDocsFromServer(tempRecordsRef);
-      const incomingKeys = new Set();
-      const batch = writeBatch(db);
-
+      const incomingRecords = {};
       records.forEach(record => {
         if (!record || !(Number(record.qty) > 0 || String(record.note || '').trim())) return;
         const key = getTempRecordKey(record);
-        incomingKeys.add(key);
-        batch.set(doc(db, 'temp_records', key), {
+        incomingRecords[key] = {
           ...record,
           id: String(record.id || key),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+          updatedAt: realtimeServerTimestamp()
+        };
       });
 
-      existingSnap.forEach(docSnap => {
-        if (!incomingKeys.has(docSnap.id)) {
-          batch.delete(doc(db, 'temp_records', docSnap.id));
-        }
-      });
-
-      await batch.commit();
-      await setDoc(tempRef, {
+      await set(ref(rtdb, 'temp_records'), incomingRecords);
+      await update(ref(rtdb, 'temp_orders/current'), {
         records: records.filter(record =>
           record && (Number(record.qty) > 0 || String(record.note || '').trim())
         ),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+        updatedAt: realtimeServerTimestamp()
+      });
       return { status: "SUCCESS" };
     },
 
     async updatePackingCheck(itemKey, checked) {
       ensureOnlineWrite();
-      const tempRef = doc(db, 'temp_orders', 'current');
-      await setDoc(tempRef, {
-        packingChecked: checked ? arrayUnion(itemKey) : arrayRemove(itemKey),
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+      const tempRef = ref(rtdb, 'temp_orders/current');
+      const tempSnap = await get(tempRef);
+      const tempData = tempSnap.exists() ? (tempSnap.val() || {}) : {};
+      const raw = Array.isArray(tempData.packingChecked)
+        ? tempData.packingChecked
+        : (tempData.packingChecked && typeof tempData.packingChecked === 'object'
+          ? Object.values(tempData.packingChecked)
+          : []);
+      const packingChecked = raw.filter(key => typeof key === 'string');
+      const next = checked
+        ? [...new Set([...packingChecked, itemKey])]
+        : packingChecked.filter(key => key !== itemKey);
+      await update(tempRef, {
+        packingChecked: next,
+        updatedAt: realtimeServerTimestamp()
+      });
       return { status: "SUCCESS" };
     },
 
     subscribeToTempZone(callback) {
-      return onSnapshot(collection(db, 'temp_records'), snapshot => {
-        if (snapshot.metadata.fromCache) return;
+      return onValue(ref(rtdb, 'temp_records'), snapshot => {
         const records = [];
-        snapshot.forEach(docSnap => {
-          const record = docSnap.data();
+        if (snapshot.exists()) {
+          Object.entries(snapshot.val() || {}).forEach(([key, record]) => {
           if (record && typeof record === 'object') {
-            records.push({ ...record, id: String(record.id || docSnap.id) });
+            records.push({ ...record, id: String(record.id || key) });
           }
-        });
+          });
+        }
         callback(records);
       });
     },
@@ -1956,48 +2009,48 @@
       if (!shop || !product || !color || !Number.isFinite(num) || num < 0) {
         throw new Error("上限資料不完整或格式無效");
       }
-      await setDoc(doc(db, 'settings_limits', getLimitKey(shop, product, color)), {
+      await update(ref(rtdb, `settings_limits/${getLimitKey(shop, product, color)}`), {
         shop,
         product,
         color,
         limit: num,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+        updatedAt: realtimeServerTimestamp()
+      });
       return { status: "SUCCESS" };
     },
 
     async updateLimits(entries) {
       ensureOnlineWrite();
       if (!Array.isArray(entries) || entries.length === 0) return { status: "SUCCESS" };
-      const batch = writeBatch(db);
+      const updates = {};
       entries.forEach(entry => {
         const num = Number(entry.limit);
         if (!entry.shop || !entry.product || !entry.color || !Number.isFinite(num) || num < 0) return;
-        batch.set(doc(db, 'settings_limits', getLimitKey(entry.shop, entry.product, entry.color)), {
+        updates[`settings_limits/${getLimitKey(entry.shop, entry.product, entry.color)}`] = {
           shop: entry.shop,
           product: entry.product,
           color: entry.color,
           limit: num,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+          updatedAt: realtimeServerTimestamp()
+        };
       });
-      await batch.commit();
+      await update(ref(rtdb), updates);
       return { status: "SUCCESS" };
     },
 
     async updateBarcodeRules(rules) {
       ensureOnlineWrite();
       if (!rules || typeof rules !== 'object') return { status: "SUCCESS" };
-      const batch = writeBatch(db);
+      const updates = {};
       Object.entries(rules).forEach(([shop, rule]) => {
         if (!shop) return;
-        batch.set(doc(db, 'settings_barcodes', getBarcodeKey(shop)), {
+        updates[`settings_barcodes/${getBarcodeKey(shop)}`] = {
           shop,
           rule: String(rule || '店家條碼'),
-          updatedAt: serverTimestamp()
-        }, { merge: true });
+          updatedAt: realtimeServerTimestamp()
+        };
       });
-      await batch.commit();
+      await update(ref(rtdb), updates);
       return { status: "SUCCESS" };
     },
 
@@ -2005,20 +2058,16 @@
       let limits = [];
       let barcodes = [];
       const apply = () => callback({ limits: [...limits], barcodes: [...barcodes] });
-      const unsubscribeLimits = onSnapshot(collection(db, 'settings_limits'), snapshot => {
-        if (snapshot.metadata.fromCache) return;
+      const unsubscribeLimits = onValue(ref(rtdb, 'settings_limits'), snapshot => {
         limits = [];
-        snapshot.forEach(docSnap => {
-          const row = docSnap.data();
+        Object.values(snapshot.exists() ? (snapshot.val() || {}) : {}).forEach(row => {
           if (row?.shop && row?.product && row?.color) limits.push(row);
         });
         apply();
       });
-      const unsubscribeBarcodes = onSnapshot(collection(db, 'settings_barcodes'), snapshot => {
-        if (snapshot.metadata.fromCache) return;
+      const unsubscribeBarcodes = onValue(ref(rtdb, 'settings_barcodes'), snapshot => {
         barcodes = [];
-        snapshot.forEach(docSnap => {
-          const row = docSnap.data();
+        Object.values(snapshot.exists() ? (snapshot.val() || {}) : {}).forEach(row => {
           if (row?.shop && row?.rule) barcodes.push(row);
         });
         apply();
@@ -2051,13 +2100,12 @@
       const chunkSize = 400;
       for (let i = 0; i < validRecords.length; i += chunkSize) {
         const chunk = validRecords.slice(i, i + chunkSize);
-        const batch = writeBatch(db);
+        const updates = {};
         chunk.forEach(r => {
           const dateKey = getRecordDateKey(r, saveDateKey);
           const dateStr = dateKey.replace(/-/g, '/');
           const docId = `${saveDateKey}_${r.id || Date.now() + '_' + Math.random().toString(36).substr(2, 5)}`;
-          const docRef = doc(db, 'history_orders', docId);
-          batch.set(docRef, {
+          updates[`history_orders/${docId}`] = {
             dateKey: dateKey,
             date: dateStr,
             shop: r.shop || "",
@@ -2069,25 +2117,25 @@
             note: r.note || "",
             id: String(r.id || ""),
             status: "已出貨",
-            updatedAt: serverTimestamp()
-          });
+            updatedAt: realtimeServerTimestamp()
+          };
         });
-        await batch.commit();
+        await update(ref(rtdb), updates);
       }
-      return { status: "SUCCESS", message: `今日抄貨 (${saveDateStr}) 已成功儲存至 Firebase！` };
+      return { status: "SUCCESS", message: `今日抄貨 (${saveDateStr}) 已成功儲存至 Realtime Database！` };
     },
 
     // 4. 儲存後台設定
     async updateSettingsZone(config) {
       ensureOnlineWrite();
-      const configRef = doc(db, 'app_config', 'system');
-      await setDoc(configRef, {
+      const configRef = ref(rtdb, 'app_config/system');
+      await update(configRef, {
         products: config.products,
         shops: config.shops,
         barcodes: config.barcodes,
         database: config.database,
         uiSettings: config.uiSettings,
-        updatedAt: serverTimestamp()
+        updatedAt: realtimeServerTimestamp()
       });
 
       const barcodeLines = String(config.barcodes || '').split('\n');
@@ -2101,59 +2149,49 @@
       });
       await window.FirebaseBackend.updateBarcodeRules(barcodeRules);
 
-      const limitBatch = writeBatch(db);
-      let limitCount = 0;
+      const limitUpdates = {};
       Object.entries(config.database || {}).forEach(([shop, shopData]) => {
         Object.entries(shopData?.suggestQty || {}).forEach(([product, colors]) => {
           Object.entries(colors || {}).forEach(([color, limit]) => {
             const num = Number(limit);
             if (!shop || !product || !color || !Number.isFinite(num) || num < 0) return;
-            limitBatch.set(doc(db, 'settings_limits', getLimitKey(shop, product, color)), {
+            limitUpdates[`settings_limits/${getLimitKey(shop, product, color)}`] = {
               shop,
               product,
               color,
               limit: num,
-              updatedAt: serverTimestamp()
-            }, { merge: true });
-            limitCount++;
+              updatedAt: realtimeServerTimestamp()
+            };
           });
         });
       });
-      if (limitCount > 0) await limitBatch.commit();
+      await update(ref(rtdb), limitUpdates);
       return { status: "SUCCESS" };
     },
 
     async updateUiSettings(uiSettings) {
       ensureOnlineWrite();
-      const configRef = doc(db, 'app_config', 'system');
-      await setDoc(configRef, {
+      const configRef = ref(rtdb, 'app_config/system');
+      await update(configRef, {
         uiSettings,
-        updatedAt: serverTimestamp()
-      }, { merge: true });
+        updatedAt: realtimeServerTimestamp()
+      });
       return { status: "SUCCESS" };
     },
 
     // 5. 查詢歷史訂單
     async queryHistoryOrders(filters) {
       const { startDate, endDate, shopMode, shops, productMode, products } = filters;
-      const constraints = [];
-      if (startDate) {
-        constraints.push(where('dateKey', '>=', startDate));
-      }
-      if (endDate) {
-        constraints.push(where('dateKey', '<=', endDate));
-      }
-
-      const q = query(collection(db, 'history_orders'), ...constraints);
-      const snapshot = await getDocsFromServer(q);
+      const snapshot = await get(ref(rtdb, 'history_orders'));
 
       let orders = [];
       let total = 0;
       const selectedShops = shops || [];
       const selectedProducts = products || [];
 
-      snapshot.forEach(docSnap => {
-        const row = docSnap.data();
+      Object.entries(snapshot.exists() ? (snapshot.val() || {}) : {}).forEach(([key, row]) => {
+        if (startDate && String(row.dateKey || '') < startDate) return;
+        if (endDate && String(row.dateKey || '') > endDate) return;
         if (shopMode !== 'all' && !selectedShops.includes(String(row.shop))) return;
         const pName = String(row.baseName || row.name || '').replace(/^\[[^\]]+\]\s*/, '').trim();
         if (productMode !== 'all' && !selectedProducts.includes(pName)) return;
@@ -2168,7 +2206,7 @@
           qty: quantity,
           barcode: String(row.barcode || ''),
           note: String(row.note || ''),
-          id: String(row.id || docSnap.id),
+          id: String(row.id || key),
           status: String(row.status || '已出貨')
         });
       });
@@ -2199,7 +2237,7 @@
 /* ════════════════════════════════════════════
    常數 & 預設資料
    ════════════════════════════════════════════ */
-// 【舊版 Google Apps Script 後端備份，已改由 Firebase Firestore 接手】
+// 【舊版 Google Apps Script 後端備份，資料庫已改由 Firebase Realtime Database 接手】
 // const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby-pzsjH1yRLpjQYkhrh1Y-wTd0q5x07MYbIRXi3W1pQ3tjSWNYffRNeVeQSq4-Mf0zyw/exec";
 
 const defaultProducts = [
@@ -2346,7 +2384,7 @@ async function syncIndustrialThemePreference() {
         });
     } catch (error) {
         console.error('industrial theme sync error:', error);
-        showToast('⚠️ 介面已切換，但新版介面偏好未能同步至 Firebase：' + (error.message || '請檢查連線與 Firestore 規則'), 'error', 6000);
+        showToast('⚠️ 介面已切換，但新版介面偏好未能同步至 Firebase：' + (error.message || '請檢查連線與 Realtime Database Rules'), 'error', 6000);
     }
 }
 
@@ -2791,7 +2829,7 @@ async function searchHistoryOrders() {
     }
 
     button.disabled = true;
-    button.textContent = '⏳ 正在查詢 Firebase 資料...';
+    button.textContent = '⏳ 正在查詢 Realtime Database 資料...';
     summary.classList.add('history-loading');
     summary.textContent = '正在讀取歷史訂單';
     results.innerHTML = '<div class="empty-text">請稍候...</div>';
@@ -2810,7 +2848,7 @@ async function searchHistoryOrders() {
     } catch (error) {
         summary.classList.remove('history-loading');
         summary.textContent = '查詢未完成';
-        results.innerHTML = `<div class="empty-text">${escapeHtml(error.message)}。請確認 Firebase 連線與 Firestore 規則權限。</div>`;
+        results.innerHTML = `<div class="empty-text">${escapeHtml(error.message)}。請確認 Firebase 連線與 Realtime Database Rules 權限。</div>`;
     } finally {
         button.disabled = false;
         button.textContent = '🔎 查詢雲端歷史訂單';
@@ -3030,7 +3068,7 @@ async function saveSettingsToCloud(successMessage) {
         return true;
     } catch (err) {
         console.error('settings sync error:', err);
-        showToast('⚠️ 設定已套用於目前畫面，但雲端儲存失敗：' + (err.message || '請檢查連線與 Firestore 規則'), 'error', 5000);
+        showToast('⚠️ 設定已套用於目前畫面，但雲端儲存失敗：' + (err.message || '請檢查連線與 Realtime Database Rules'), 'error', 5000);
         return false;
     }
 }
@@ -3094,7 +3132,7 @@ document.getElementById('manualSyncBtn').addEventListener('click', async functio
         this.innerHTML = '⏳ 儲存中...';
         if (!window.__firebaseReady) await window.__firebasePromise;
         const res = await window.FirebaseBackend.writeToHistoryZone(records, buildPayload().config);
-        showToast('✅ ' + (res.message || '今日抄貨已成功儲存至 Firebase！'), 'success');
+        showToast('✅ ' + (res.message || '今日抄貨已成功儲存至 Realtime Database！'), 'success');
     } catch (err) {
         console.error('manual sync error:', err);
         showToast('❌ 儲存失敗：' + (err.message || '請檢查連線'), 'error', 5000);
@@ -3108,7 +3146,7 @@ document.getElementById('manualSyncBtn').addEventListener('click', async functio
    載入系統
    ════════════════════════════════════════════ */
 async function loadSystem() {
-    setSyncStatus('syncing', '🔍 正在連線 Firebase 資料庫...');
+    setSyncStatus('syncing', '🔍 正在連線 Realtime Database...');
     try {
         if (!window.__firebaseReady) await window.__firebasePromise;
         if (!unsubscribeTempRecords) {
@@ -3200,7 +3238,7 @@ async function loadSystem() {
         renderShopRulesUI();
         renderMatrixTable();
         updateUI();
-        setSyncStatus('synced', '🟢 已成功載入 Firebase 資料庫');
+        setSyncStatus('synced', '🟢 已成功載入 Realtime Database');
     } catch (err) {
         console.error('loadSystem error:', err);
         setSyncStatus('error', '❌ 無法連線 Firebase；已停止載入與寫入，未套用預設資料或離線快取');
@@ -4047,7 +4085,7 @@ async function togglePackingItem(itemKey) {
             if (wasChecked) packingCheckedItems.add(itemKey);
             else packingCheckedItems.delete(itemKey);
         }
-        showToast('❌ 打包狀態雲端同步失敗：' + (error.message || '請檢查網路與 Firestore 權限'), 'error', 6000);
+        showToast('❌ 打包狀態雲端同步失敗：' + (error.message || '請檢查網路與 Realtime Database Rules'), 'error', 6000);
     } finally {
         packingTogglePending.delete(itemKey);
         renderPackingList();
@@ -4233,7 +4271,7 @@ document.getElementById('saveSettingsBtn').addEventListener('click', () => {
     saveBtn.disabled = true;
     saveBtn.textContent = '💾 儲存中...';
     (async () => {
-        await saveSettingsToCloud('💾 後台設定已成功儲存至 Firebase！');
+        await saveSettingsToCloud('💾 後台設定已成功儲存至 Realtime Database！');
         saveBtn.disabled = false;
         saveBtn.textContent = origText;
     })();
