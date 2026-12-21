@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.10</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.11</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -459,6 +459,64 @@
             opacity: 0.45;
             text-decoration: line-through;
             color: #94a3b8 !important;
+        }
+        .summary-item-card {
+            display: grid;
+            grid-template-columns: minmax(150px, 1.25fr) minmax(0, 2fr) auto;
+            align-items: center;
+            gap: 8px;
+        }
+        .summary-item-label {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .summary-shop-quantities {
+            display: flex;
+            min-width: 0;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .summary-shop-quantity {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            max-width: 100%;
+            min-height: 30px;
+            padding: 4px 7px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background: rgba(255,255,255,0.78);
+            color: #334155;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .summary-shop-quantity-name {
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .summary-shop-quantity strong {
+            color: #d97706;
+            font-size: 12px;
+        }
+        .summary-item-card.checked .summary-shop-quantity {
+            opacity: 0.7;
+        }
+        @media (max-width: 620px) {
+            .summary-item-card {
+                grid-template-columns: minmax(120px, 1fr) auto;
+            }
+            .summary-shop-quantities {
+                grid-column: 1 / -1;
+                grid-row: 2;
+            }
+            .summary-item-qty {
+                grid-column: 2;
+                grid-row: 1;
+            }
         }
         .summary-mode-tabs { display: flex; justify-content: center; gap: 8px; margin: 8px 0 12px; }
         .summary-mode-btn {
@@ -1775,7 +1833,14 @@
             shops: defaults.shops.join('\n'),
             barcodes: defaults.barcodes.join('\n'),
             database: { default: 5 },
-            uiSettings: { seriesQuickIndexEnabled: true, industrialThemeEnabled: false },
+            uiSettings: {
+              seriesQuickIndexEnabled: true,
+              industrialThemeEnabled: false,
+              hiddenSummaryShops: [],
+              checkedSummaryPickItems: [],
+              collapsedGroupsByShop: {},
+              packingSelectedShop: ''
+            },
             updatedAt: realtimeServerTimestamp()
           };
           await set(configRef, configData);
@@ -1915,6 +1980,7 @@
           normalizedDatabase[shop] = {
             barcode: barcodeRules[shop] || '店家條碼',
             shopRule: legacyDatabase[shop]?.shopRule || '',
+            packagingHints: legacyDatabase[shop]?.packagingHints || {},
             suggestQty: {}
           };
           Object.keys(limitRules[shop] || {}).forEach(product => {
@@ -1931,6 +1997,7 @@
             normalizedDatabase[shop] = {
               barcode: barcodeRules[shop] || shopData.barcode || '店家條碼',
               shopRule: shopData.shopRule || '',
+              packagingHints: shopData.packagingHints || {},
               suggestQty: shopData.suggestQty || {}
             };
           }
@@ -2057,7 +2124,9 @@
     subscribeToSettings(callback) {
       let limits = [];
       let barcodes = [];
-      const apply = () => callback({ limits: [...limits], barcodes: [...barcodes] });
+      let database = {};
+      let uiSettings = {};
+      const apply = () => callback({ limits: [...limits], barcodes: [...barcodes], database, uiSettings });
       const unsubscribeLimits = onValue(ref(rtdb, 'settings_limits'), snapshot => {
         limits = [];
         Object.values(snapshot.exists() ? (snapshot.val() || {}) : {}).forEach(row => {
@@ -2072,9 +2141,19 @@
         });
         apply();
       });
+      const unsubscribeDatabase = onValue(ref(rtdb, 'app_config/system/database'), snapshot => {
+        database = snapshot.exists() ? (snapshot.val() || {}) : {};
+        apply();
+      });
+      const unsubscribeUiSettings = onValue(ref(rtdb, 'app_config/system/uiSettings'), snapshot => {
+        uiSettings = snapshot.exists() ? (snapshot.val() || {}) : {};
+        apply();
+      });
       return () => {
         unsubscribeLimits();
         unsubscribeBarcodes();
+        unsubscribeDatabase();
+        unsubscribeUiSettings();
       };
     },
 
@@ -2129,12 +2208,17 @@
     async updateSettingsZone(config) {
       ensureOnlineWrite();
       const configRef = ref(rtdb, 'app_config/system');
+      const existingSnap = await get(configRef);
+      const existingData = existingSnap.exists() ? (existingSnap.val() || {}) : {};
+      const existingUiSettings = existingData.uiSettings && typeof existingData.uiSettings === 'object'
+        ? existingData.uiSettings
+        : {};
       await update(configRef, {
         products: config.products,
         shops: config.shops,
         barcodes: config.barcodes,
         database: config.database,
-        uiSettings: config.uiSettings,
+        uiSettings: { ...existingUiSettings, ...config.uiSettings },
         updatedAt: realtimeServerTimestamp()
       });
 
@@ -2172,8 +2256,39 @@
     async updateUiSettings(uiSettings) {
       ensureOnlineWrite();
       const configRef = ref(rtdb, 'app_config/system');
+      const configSnap = await get(configRef);
+      const configData = configSnap.exists() ? (configSnap.val() || {}) : {};
+      const existingUiSettings = configData.uiSettings && typeof configData.uiSettings === 'object'
+        ? configData.uiSettings
+        : {};
       await update(configRef, {
-        uiSettings,
+        uiSettings: { ...existingUiSettings, ...uiSettings },
+        updatedAt: realtimeServerTimestamp()
+      });
+      return { status: "SUCCESS" };
+    },
+
+    async updatePackagingHint(shop, product, hint) {
+      ensureOnlineWrite();
+      if (!shop || !product) throw new Error("店家或品項資料不完整");
+      const configRef = ref(rtdb, 'app_config/system');
+      const configSnap = await get(configRef);
+      const configData = configSnap.exists() ? (configSnap.val() || {}) : {};
+      const database = configData.database && typeof configData.database === 'object'
+        ? { ...configData.database }
+        : {};
+      const shopData = database[shop] && typeof database[shop] === 'object'
+        ? { ...database[shop] }
+        : { barcode: '店家條碼', suggestQty: {}, packagingHints: {} };
+      const packagingHints = shopData.packagingHints && typeof shopData.packagingHints === 'object'
+        ? { ...shopData.packagingHints }
+        : {};
+      if (String(hint || '').trim()) packagingHints[product] = String(hint).trim();
+      else delete packagingHints[product];
+      shopData.packagingHints = packagingHints;
+      database[shop] = shopData;
+      await update(configRef, {
+        database,
         updatedAt: realtimeServerTimestamp()
       });
       return { status: "SUCCESS" };
@@ -2389,7 +2504,7 @@ async function syncIndustrialThemePreference() {
 }
 
 function createDefaultShopData() {
-    return { barcode: '店家條碼', suggestQty: {} };
+    return { barcode: '店家條碼', suggestQty: {}, packagingHints: {} };
 }
 
 function createDefaultSuggestQty() {
@@ -2590,6 +2705,7 @@ function saveSummaryShopPreferences() {
     } catch (error) {
         console.warn('Unable to save summary shop preferences:', error);
     }
+    void syncUiPreferences();
 }
 
 function updateSummaryShopCount() {
@@ -2617,17 +2733,34 @@ function setSummaryShopPopoverOpen(isOpen) {
     toggle.setAttribute('aria-expanded', String(isOpen));
 }
 
+async function syncUiPreferences() {
+    try {
+        if (!window.__firebaseReady) await window.__firebasePromise;
+        await window.FirebaseBackend.updateUiSettings({
+            seriesQuickIndexEnabled,
+            industrialThemeEnabled,
+            hiddenSummaryShops: [...hiddenSummaryShops],
+            checkedSummaryPickItems: [...checkedSummaryPickItems],
+            collapsedGroupsByShop,
+            packingSelectedShop
+        });
+    } catch (error) {
+        console.warn('Unable to sync UI preferences:', error);
+    }
+}
+
 function saveSummaryPickProgress() {
     try {
         localStorage.setItem(SUMMARY_PICK_CHECKED_KEY, JSON.stringify([...checkedSummaryPickItems]));
     } catch (error) {
         console.warn('Unable to save warehouse picking progress:', error);
     }
+    void syncUiPreferences();
 }
 
 function clearSummaryPickCheckForRecord(shopName, prod, color) {
     if (!shopName || !prod || !color) return;
-    const barcodeRule = (shopDatabase[shopName] && shopDatabase[shopName].barcode) || '店家條碼';
+    const barcodeRule = getSummaryMainCategory(shopName);
     const itemName = `[${color}] ${prod}`;
     const pickKey = JSON.stringify([barcodeRule, itemName]);
     if (checkedSummaryPickItems.delete(pickKey)) {
@@ -2642,6 +2775,7 @@ function clearSummaryPickProgress() {
     } catch (error) {
         console.warn('Unable to clear warehouse picking progress:', error);
     }
+    void syncUiPreferences();
 }
 
 function updateSummaryPickProgress() {
@@ -3173,6 +3307,39 @@ async function loadSystem() {
         if (!unsubscribeSettings) {
             unsubscribeSettings = window.FirebaseBackend.subscribeToSettings(remoteSettings => {
                 let settingsChanged = false;
+                if (remoteSettings.database && typeof remoteSettings.database === 'object') {
+                    Object.entries(remoteSettings.database).forEach(([shop, shopData]) => {
+                        if (!shop || !shopData || typeof shopData !== 'object') return;
+                        if (!shopDatabase[shop]) shopDatabase[shop] = createDefaultShopData();
+                        const remoteHints = shopData.packagingHints && typeof shopData.packagingHints === 'object'
+                            ? shopData.packagingHints
+                            : {};
+                        if (JSON.stringify(shopDatabase[shop].packagingHints || {}) !== JSON.stringify(remoteHints)) {
+                            settingsChanged = true;
+                        }
+                        shopDatabase[shop].packagingHints = { ...remoteHints };
+                    });
+                }
+                if (remoteSettings.uiSettings && typeof remoteSettings.uiSettings === 'object') {
+                    const remoteUi = remoteSettings.uiSettings;
+                    settingsChanged = true;
+                    if (Array.isArray(remoteUi.hiddenSummaryShops)) {
+                        hiddenSummaryShops = new Set(remoteUi.hiddenSummaryShops.filter(shop => typeof shop === 'string'));
+                    }
+                    if (Array.isArray(remoteUi.checkedSummaryPickItems)) {
+                        checkedSummaryPickItems = new Set(remoteUi.checkedSummaryPickItems.filter(item => typeof item === 'string'));
+                    }
+                    if (remoteUi.collapsedGroupsByShop && typeof remoteUi.collapsedGroupsByShop === 'object') {
+                        collapsedGroupsByShop = remoteUi.collapsedGroupsByShop;
+                    }
+                    if (typeof remoteUi.packingSelectedShop === 'string') {
+                        packingSelectedShop = remoteUi.packingSelectedShop;
+                    }
+                    if (typeof remoteUi.seriesQuickIndexEnabled === 'boolean') {
+                        seriesQuickIndexEnabled = remoteUi.seriesQuickIndexEnabled;
+                        document.getElementById('seriesQuickIndexEnabled').checked = seriesQuickIndexEnabled;
+                    }
+                }
                 remoteSettings.barcodes.forEach(row => {
                     if (!row?.shop || !row?.rule) return;
                     if (!shopDatabase[row.shop]) shopDatabase[row.shop] = createDefaultShopData();
@@ -3220,6 +3387,19 @@ async function loadSystem() {
         }
         seriesQuickIndexEnabled = data.config?.uiSettings?.seriesQuickIndexEnabled !== false;
         document.getElementById('seriesQuickIndexEnabled').checked = seriesQuickIndexEnabled;
+        const savedUiSettings = data.config?.uiSettings || {};
+        if (Array.isArray(savedUiSettings.hiddenSummaryShops)) {
+            hiddenSummaryShops = new Set(savedUiSettings.hiddenSummaryShops.filter(shop => typeof shop === 'string'));
+        }
+        if (Array.isArray(savedUiSettings.checkedSummaryPickItems)) {
+            checkedSummaryPickItems = new Set(savedUiSettings.checkedSummaryPickItems.filter(item => typeof item === 'string'));
+        }
+        if (savedUiSettings.collapsedGroupsByShop && typeof savedUiSettings.collapsedGroupsByShop === 'object') {
+            collapsedGroupsByShop = savedUiSettings.collapsedGroupsByShop;
+        }
+        if (typeof savedUiSettings.packingSelectedShop === 'string') {
+            packingSelectedShop = savedUiSettings.packingSelectedShop;
+        }
         packingCheckedItems = new Set(data && Array.isArray(data.packingChecked)
             ? data.packingChecked.filter(key => typeof key === 'string')
             : []);
@@ -3603,6 +3783,7 @@ function renderMatrixTable() {
             } catch (error) {
                 console.warn('Unable to save collapsed group preferences:', error);
             }
+            void syncUiPreferences();
         });
     });
 
@@ -3625,9 +3806,12 @@ function renderMatrixTable() {
 
             if (!shopDatabase[shop].packagingHints) shopDatabase[shop].packagingHints = {};
             const hint = value.trim();
-            shopDatabase[shop].packagingHints[product] = hint;
+            if (hint) shopDatabase[shop].packagingHints[product] = hint;
+            else delete shopDatabase[shop].packagingHints[product];
             renderMatrixTable();
-            await saveSettingsToCloud(hint ? `✅ ${product} 包裝提示已儲存至雲端` : `✅ 已清除 ${product} 包裝提示並同步雲端`);
+            if (!window.__firebaseReady) await window.__firebasePromise;
+            await window.FirebaseBackend.updatePackagingHint(shop, product, hint);
+            showToast(hint ? `✅ ${product} 包裝提示已儲存至雲端` : `✅ 已清除 ${product} 包裝提示並同步雲端`, 'success', 2500);
         });
     });
 
@@ -3762,6 +3946,31 @@ function getBarcodeRuleOrder() {
         }
     });
     return order;
+}
+
+const SUMMARY_SUB_LABELS = ['49', '大北', '上勝', '豪億', '全暘', '兆竣'];
+
+function getSummaryMainCategory(shopName) {
+    const rule = String(shopDatabase[shopName]?.barcode || '').trim();
+    if (rule.includes('龍泰') || String(shopName || '').includes('龍')) {
+        return '龍泰';
+    }
+    return '竣泰';
+}
+
+function getSummarySubLabel(shopName) {
+    const rule = String(shopDatabase[shopName]?.barcode || '').trim();
+    for (const label of SUMMARY_SUB_LABELS) {
+        if (rule.includes(label)) return label;
+        if (String(shopName || '').includes(label)) return label;
+    }
+    if (/^49(?:-|[A-Za-z]|店|海|龍|長|國|永|裕|培|西|仁|路)/.test(String(shopName || ''))) {
+        return '49';
+    }
+    if (rule && !['竣泰條碼', '龍泰條碼', '店家條碼', '需要條碼', '不需要條碼'].includes(rule)) {
+        return rule;
+    }
+    return rule || '店家條碼';
 }
 
 /* ════════════════════════════════════════════
@@ -3950,6 +4159,7 @@ function renderPackingList() {
 
     if (!shops.includes(packingSelectedShop)) {
         packingSelectedShop = shops[0];
+        void syncUiPreferences();
     }
 
     shopFilter.innerHTML = shops.map((shop, index) => {
@@ -3968,6 +4178,7 @@ function renderPackingList() {
             } catch (error) {
                 console.warn('Unable to save packing shop preference:', error);
             }
+            void syncUiPreferences();
             renderPackingList();
         });
     });
@@ -4127,14 +4338,26 @@ function updateUI() {
     const summaryByBarcode = {};
     visibleSummaryRecords.forEach(r => {
         if (r.qty <= 0) return;
-        const bType = (shopDatabase[r.shop] && shopDatabase[r.shop].barcode) || '店家條碼';
+        const bType = getSummaryMainCategory(r.shop);
         if (!summaryByBarcode[bType]) summaryByBarcode[bType] = {};
-        summaryByBarcode[bType][r.name] = (summaryByBarcode[bType][r.name] || 0) + r.qty;
+        const baseName = String(r.baseName || r.name || '').replace(/^\[[^\]]+\]\s*/, '').trim();
+        const color = String(r.color || '');
+        const key = `[${color}] ${baseName}`;
+        if (!summaryByBarcode[bType][key]) {
+            summaryByBarcode[bType][key] = { quantity: 0, color, baseName, labels: new Map() };
+        }
+        summaryByBarcode[bType][key].quantity += Number(r.qty) || 0;
+        const labelName = getSummarySubLabel(r.shop);
+        summaryByBarcode[bType][key].labels.set(
+            labelName,
+            (summaryByBarcode[bType][key].labels.get(labelName) || 0) + (Number(r.qty) || 0)
+        );
     });
     const barcodeRuleOrder = getBarcodeRuleOrder();
     const sortedBarcodeEntries = Object.entries(summaryByBarcode).sort(([firstRule], [secondRule]) => {
-        const firstIndex = barcodeRuleOrder.indexOf(firstRule);
-        const secondIndex = barcodeRuleOrder.indexOf(secondRule);
+        const mainOrder = ['竣泰', '龍泰'];
+        const firstIndex = mainOrder.indexOf(firstRule);
+        const secondIndex = mainOrder.indexOf(secondRule);
         if (firstIndex < 0 && secondIndex < 0) return firstRule.localeCompare(secondRule, 'zh-Hant');
         if (firstIndex < 0) return 1;
         if (secondIndex < 0) return -1;
@@ -4145,18 +4368,39 @@ function updateUI() {
     for (const [bType, items] of sortedBarcodeEntries) {
         summaryHtml += `<div style="border:1px solid var(--border); padding:10px; border-radius:8px; background:#fff;">
             <h3 class="summary-barcode-title">🏷️ 條碼規範：${bType}</h3>`;
-        baseProducts.forEach(baseName => {
-            COLORS.forEach(c => {
-                const key = `[${c}] ${baseName}`;
-                if (!items[key]) return;
+        const itemEntries = Object.entries(items).sort(([firstKey, firstItem], [secondKey, secondItem]) => {
+            const firstBaseIndex = baseProducts.indexOf(firstItem.baseName);
+            const secondBaseIndex = baseProducts.indexOf(secondItem.baseName);
+            if (firstBaseIndex < 0 && secondBaseIndex < 0) return firstKey.localeCompare(secondKey, 'zh-Hant');
+            if (firstBaseIndex < 0) return 1;
+            if (secondBaseIndex < 0) return -1;
+            if (firstBaseIndex !== secondBaseIndex) return firstBaseIndex - secondBaseIndex;
+            const firstColorIndex = COLORS.indexOf(firstItem.color);
+            const secondColorIndex = COLORS.indexOf(secondItem.color);
+            return (firstColorIndex < 0 ? COLORS.length : firstColorIndex)
+                - (secondColorIndex < 0 ? COLORS.length : secondColorIndex);
+        });
+        itemEntries.forEach(([key, item]) => {
                 const pickKey = JSON.stringify([bType, key]);
                 const isChecked = checkedSummaryPickItems.has(pickKey);
-                summaryHtml += `<div class="summary-item-card${isChecked ? ' checked' : ''}" data-summary-pick-key="${escapeHtml(pickKey)}" data-pick-quantity="${items[key]}" data-color="${c}" role="button" tabindex="0" aria-pressed="${isChecked}"
-                    style="background:${COLOR_BG[c]}; padding:7px 12px; border-radius:6px; display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <span class="summary-item-label" style="font-weight:700; color:${COLOR_TEXT[c]}; font-size:13px;">${getColorMarkerMarkup(c)} ${baseName}（${c}）</span>
-                    <span class="summary-item-qty" style="font-size:15px; font-weight:900; color:#111;">${items[key]} 個</span>
+                const barcodeSubLabelOrder = ['49', ...SUMMARY_SUB_LABELS.filter(label => label !== '49')];
+                const labelEntries = [...item.labels.entries()].sort(([firstLabel], [secondLabel]) => {
+                    const firstIndex = barcodeSubLabelOrder.indexOf(firstLabel);
+                    const secondIndex = barcodeSubLabelOrder.indexOf(secondLabel);
+                    if (firstIndex < 0 && secondIndex < 0) return firstLabel.localeCompare(secondLabel, 'zh-Hant');
+                    if (firstIndex < 0) return 1;
+                    if (secondIndex < 0) return -1;
+                    return firstIndex - secondIndex;
+                });
+                const labelMarkup = labelEntries.map(([label, quantity]) =>
+                    `<span class="summary-shop-quantity"><span class="summary-shop-quantity-name">${escapeHtml(label)}</span><strong>×${quantity}</strong></span>`
+                ).join('');
+                summaryHtml += `<div class="summary-item-card${isChecked ? ' checked' : ''}" data-summary-pick-key="${escapeHtml(pickKey)}" data-pick-quantity="${item.quantity}" data-color="${item.color}" role="button" tabindex="0" aria-pressed="${isChecked}"
+                    style="background:${COLOR_BG[item.color]}; padding:7px 12px; border-radius:6px; margin-bottom:4px;">
+                    <span class="summary-item-label" style="font-weight:700; color:${COLOR_TEXT[item.color]}; font-size:13px;">${getColorMarkerMarkup(item.color)} ${escapeHtml(item.baseName)}（${escapeHtml(item.color)}）</span>
+                    <span class="summary-shop-quantities">${labelMarkup}</span>
+                    <span class="summary-item-qty" style="font-size:15px; font-weight:900; color:#111;">${item.quantity} 個</span>
                 </div>`;
-            });
         });
         summaryHtml += `</div>`;
     }
