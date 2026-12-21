@@ -460,6 +460,15 @@
             text-decoration: line-through;
             color: #94a3b8 !important;
         }
+        .summary-item-card.checked {
+            text-decoration: line-through;
+        }
+        .summary-item-card.checked .summary-item-label,
+        .summary-item-card.checked .summary-shop-quantities,
+        .summary-item-card.checked .summary-item-qty {
+            opacity: 0.55;
+            text-decoration: line-through;
+        }
         .summary-item-card {
             display: grid;
             grid-template-columns: minmax(150px, 1.25fr) minmax(0, 2fr) auto;
@@ -491,6 +500,12 @@
             color: #334155;
             font-size: 12px;
             font-weight: 700;
+            font-family: inherit;
+            cursor: pointer;
+        }
+        .summary-shop-quantity.checked {
+            opacity: 0.48;
+            text-decoration: line-through;
         }
         .summary-shop-quantity-name {
             max-width: 150px;
@@ -2661,16 +2676,16 @@ document.addEventListener('keydown', event => {
 });
 summaryList.addEventListener('click', event => {
     if (!(event.target instanceof Element)) return;
-    const card = event.target.closest('.summary-item-card');
-    if (card && summaryList.contains(card)) toggleSummaryPickItem(card);
+    const chip = event.target.closest('.summary-shop-quantity');
+    if (chip && summaryList.contains(chip)) toggleSummarySubLabel(chip);
 });
 summaryList.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
     if (!(event.target instanceof Element)) return;
-    const card = event.target.closest('.summary-item-card');
-    if (!card || !summaryList.contains(card)) return;
+    const chip = event.target.closest('.summary-shop-quantity');
+    if (!chip || !summaryList.contains(chip)) return;
     event.preventDefault();
-    toggleSummaryPickItem(card);
+    toggleSummarySubLabel(chip);
 });
 document.getElementById('seriesQuickIndexEnabled').addEventListener('change', function() {
     seriesQuickIndexEnabled = this.checked;
@@ -2760,12 +2775,27 @@ function saveSummaryPickProgress() {
 
 function clearSummaryPickCheckForRecord(shopName, prod, color) {
     if (!shopName || !prod || !color) return;
-    const barcodeRule = getSummaryMainCategory(shopName);
+    const mainCategory = getSummaryMainCategory(shopName);
+    const subLabel = getSummarySubLabel(shopName);
     const itemName = `[${color}] ${prod}`;
-    const pickKey = JSON.stringify([barcodeRule, itemName]);
-    if (checkedSummaryPickItems.delete(pickKey)) {
-        saveSummaryPickProgress();
-    }
+    let changed = false;
+    [...checkedSummaryPickItems].forEach(key => {
+        try {
+            const parsed = JSON.parse(key);
+            if (Array.isArray(parsed) &&
+                parsed.length === 3 &&
+                parsed[0] === mainCategory &&
+                parsed[1] === subLabel &&
+                parsed[2] === itemName) {
+                changed = checkedSummaryPickItems.delete(key) || changed;
+            }
+        } catch (error) {
+            return;
+        }
+    });
+    const oldAggregateKey = JSON.stringify([mainCategory, itemName]);
+    changed = checkedSummaryPickItems.delete(oldAggregateKey) || changed;
+    if (changed) saveSummaryPickProgress();
 }
 
 function clearSummaryPickProgress() {
@@ -2779,12 +2809,12 @@ function clearSummaryPickProgress() {
 }
 
 function updateSummaryPickProgress() {
-    const cards = summaryList.querySelectorAll('.summary-item-card');
+    const chips = summaryList.querySelectorAll('.summary-shop-quantity');
     let completed = 0;
     let totalQuantity = 0;
-    cards.forEach(card => {
-        if (card.classList.contains('checked')) completed += 1;
-        totalQuantity += Number(card.dataset.pickQuantity) || 0;
+    chips.forEach(chip => {
+        if (chip.classList.contains('checked')) completed += 1;
+        totalQuantity += Number(chip.dataset.pickQuantity) || 0;
     });
 
     const value = document.getElementById('summaryPickProgressValue');
@@ -2792,11 +2822,31 @@ function updateSummaryPickProgress() {
     const fill = document.getElementById('summaryPickProgressFill');
     if (!value || !track || !fill) return;
 
-    value.textContent = `${completed} / ${cards.length} 項（總件數 ${totalQuantity} 件）`;
-    track.setAttribute('aria-valuemax', String(Math.max(cards.length, 1)));
+    value.textContent = `${completed} / ${chips.length} 項（總件數 ${totalQuantity} 件）`;
+    track.setAttribute('aria-valuemax', String(Math.max(chips.length, 1)));
     track.setAttribute('aria-valuenow', String(completed));
-    track.setAttribute('aria-valuetext', `${completed} / ${cards.length} 項，總件數 ${totalQuantity} 件`);
-    fill.style.width = cards.length ? `${(completed / cards.length) * 100}%` : '0%';
+    track.setAttribute('aria-valuetext', `${completed} / ${chips.length} 項，總件數 ${totalQuantity} 件`);
+    fill.style.width = chips.length ? `${(completed / chips.length) * 100}%` : '0%';
+}
+
+function toggleSummarySubLabel(chip) {
+    const key = chip.dataset.summaryPickKey;
+    if (!key) return;
+    if (checkedSummaryPickItems.has(key)) checkedSummaryPickItems.delete(key);
+    else checkedSummaryPickItems.add(key);
+    const isChecked = checkedSummaryPickItems.has(key);
+    chip.classList.toggle('checked', isChecked);
+    chip.setAttribute('aria-pressed', String(isChecked));
+    const card = chip.closest('.summary-item-card');
+    if (card) {
+        const chips = [...card.querySelectorAll('.summary-shop-quantity')];
+        card.classList.toggle(
+            'checked',
+            chips.length > 0 && chips.every(item => item.classList.contains('checked'))
+        );
+    }
+    saveSummaryPickProgress();
+    updateSummaryPickProgress();
 }
 
 function toggleSummaryPickItem(card) {
@@ -4381,8 +4431,6 @@ function updateUI() {
                 - (secondColorIndex < 0 ? COLORS.length : secondColorIndex);
         });
         itemEntries.forEach(([key, item]) => {
-                const pickKey = JSON.stringify([bType, key]);
-                const isChecked = checkedSummaryPickItems.has(pickKey);
                 const barcodeSubLabelOrder = ['49', ...SUMMARY_SUB_LABELS.filter(label => label !== '49')];
                 const labelEntries = [...item.labels.entries()].sort(([firstLabel], [secondLabel]) => {
                     const firstIndex = barcodeSubLabelOrder.indexOf(firstLabel);
@@ -4392,10 +4440,17 @@ function updateUI() {
                     if (secondIndex < 0) return -1;
                     return firstIndex - secondIndex;
                 });
-                const labelMarkup = labelEntries.map(([label, quantity]) =>
-                    `<span class="summary-shop-quantity"><span class="summary-shop-quantity-name">${escapeHtml(label)}</span><strong>×${quantity}</strong></span>`
-                ).join('');
-                summaryHtml += `<div class="summary-item-card${isChecked ? ' checked' : ''}" data-summary-pick-key="${escapeHtml(pickKey)}" data-pick-quantity="${item.quantity}" data-color="${item.color}" role="button" tabindex="0" aria-pressed="${isChecked}"
+                const labelMarkup = labelEntries.map(([label, quantity]) => {
+                    const subLabelKey = JSON.stringify([bType, label, key]);
+                    const subLabelChecked = checkedSummaryPickItems.has(subLabelKey);
+                    return `<button type="button" class="summary-shop-quantity${subLabelChecked ? ' checked' : ''}" data-summary-pick-key="${escapeHtml(subLabelKey)}" data-pick-quantity="${quantity}" aria-pressed="${subLabelChecked}">
+                        <span class="summary-shop-quantity-name">${escapeHtml(label)}</span><strong>×${quantity}</strong>
+                    </button>`;
+                }).join('');
+                const allSubLabelsChecked = labelEntries.length > 0 && labelEntries.every(([label]) =>
+                    checkedSummaryPickItems.has(JSON.stringify([bType, label, key]))
+                );
+                summaryHtml += `<div class="summary-item-card${allSubLabelsChecked ? ' checked' : ''}" data-pick-quantity="${item.quantity}" data-color="${item.color}"
                     style="background:${COLOR_BG[item.color]}; padding:7px 12px; border-radius:6px; margin-bottom:4px;">
                     <span class="summary-item-label" style="font-weight:700; color:${COLOR_TEXT[item.color]}; font-size:13px;">${getColorMarkerMarkup(item.color)} ${escapeHtml(item.baseName)}（${escapeHtml(item.color)}）</span>
                     <span class="summary-shop-quantities">${labelMarkup}</span>
