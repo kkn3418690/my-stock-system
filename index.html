@@ -4002,7 +4002,7 @@ const SUMMARY_SUB_LABELS = ['49', '大北', '上勝', '豪億', '全暘', '兆�
 
 function getSummaryMainCategory(shopName) {
     const rule = String(shopDatabase[shopName]?.barcode || '').trim();
-    if (rule.includes('龍泰') || String(shopName || '').includes('龍')) {
+    if (rule.includes('龍泰')) {
         return '龍泰';
     }
     return '竣泰';
@@ -4010,16 +4010,6 @@ function getSummaryMainCategory(shopName) {
 
 function getSummarySubLabel(shopName) {
     const rule = String(shopDatabase[shopName]?.barcode || '').trim();
-    for (const label of SUMMARY_SUB_LABELS) {
-        if (rule.includes(label)) return label;
-        if (String(shopName || '').includes(label)) return label;
-    }
-    if (/^49(?:-|[A-Za-z]|店|海|龍|長|國|永|裕|培|西|仁|路)/.test(String(shopName || ''))) {
-        return '49';
-    }
-    if (rule && !['竣泰條碼', '龍泰條碼', '店家條碼', '需要條碼', '不需要條碼'].includes(rule)) {
-        return rule;
-    }
     return rule || '店家條碼';
 }
 
