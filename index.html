@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>竣泰智慧備貨與備貨系統 v3.1.11</title>
+    <title>竣泰智慧備貨與備貨系統 v3.1.12</title>
     <style>
         :root {
             --primary: #E91E63;
@@ -1712,7 +1712,7 @@
     getFirestore, doc, getDocFromServer, collection, getDocsFromServer
   } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js";
   import {
-    getDatabase, ref, get, set, update, remove, onValue, serverTimestamp as realtimeServerTimestamp
+    getDatabase, ref, get, set, update, remove, onValue, runTransaction, serverTimestamp as realtimeServerTimestamp
   } from "https://www.gstatic.com/firebasejs/13.1.0/firebase-database.js";
 
   try {
@@ -2057,34 +2057,38 @@
 
     async updatePackingCheck(itemKey, checked) {
       ensureOnlineWrite();
-      const tempRef = ref(rtdb, 'temp_orders/current');
-      const tempSnap = await get(tempRef);
-      const tempData = tempSnap.exists() ? (tempSnap.val() || {}) : {};
-      const raw = Array.isArray(tempData.packingChecked)
-        ? tempData.packingChecked
-        : (tempData.packingChecked && typeof tempData.packingChecked === 'object'
-          ? Object.values(tempData.packingChecked)
-          : []);
-      const packingChecked = raw.filter(key => typeof key === 'string');
-      const next = checked
-        ? [...new Set([...packingChecked, itemKey])]
-        : packingChecked.filter(key => key !== itemKey);
-      await update(tempRef, {
-        packingChecked: next,
-        updatedAt: realtimeServerTimestamp()
+      await runTransaction(ref(rtdb, 'temp_orders/current/packingChecked'), current => {
+        const raw = Array.isArray(current)
+          ? current
+          : (current && typeof current === 'object' ? Object.values(current) : []);
+        const packingChecked = raw.filter(key => typeof key === 'string');
+        return checked
+          ? [...new Set([...packingChecked, itemKey])]
+          : packingChecked.filter(key => key !== itemKey);
       });
+      await update(ref(rtdb, 'temp_orders/current'), { updatedAt: realtimeServerTimestamp() });
       return { status: "SUCCESS" };
     },
 
     async clearPackingChecks() {
       ensureOnlineWrite();
+      await runTransaction(ref(rtdb, 'temp_orders/current/packingChecked'), () => []);
       await update(ref(rtdb, 'temp_orders/current'), {
-        packingChecked: [],
         packingCheckedByDate: null,
         packingCheckedDate: null,
         updatedAt: realtimeServerTimestamp()
       });
       return { status: "SUCCESS" };
+    },
+
+    subscribeToPackingChecks(callback) {
+      return onValue(ref(rtdb, 'temp_orders/current/packingChecked'), snapshot => {
+        const value = snapshot.exists() ? snapshot.val() : [];
+        const raw = Array.isArray(value)
+          ? value
+          : (value && typeof value === 'object' ? Object.values(value) : []);
+        callback(raw.filter(key => typeof key === 'string'));
+      });
     },
 
     subscribeToTempZone(callback) {
@@ -2155,9 +2159,14 @@
     subscribeToSettings(callback) {
       let limits = [];
       let barcodes = [];
-      let database = {};
-      let uiSettings = {};
-      const apply = () => callback({ limits: [...limits], barcodes: [...barcodes], database, uiSettings });
+      let config = {};
+      const apply = () => callback({
+        limits: [...limits],
+        barcodes: [...barcodes],
+        database: config.database || {},
+        uiSettings: config.uiSettings || {},
+        config
+      });
       const unsubscribeLimits = onValue(ref(rtdb, 'settings_limits'), snapshot => {
         limits = [];
         Object.values(snapshot.exists() ? (snapshot.val() || {}) : {}).forEach(row => {
@@ -2172,19 +2181,14 @@
         });
         apply();
       });
-      const unsubscribeDatabase = onValue(ref(rtdb, 'app_config/system/database'), snapshot => {
-        database = snapshot.exists() ? (snapshot.val() || {}) : {};
-        apply();
-      });
-      const unsubscribeUiSettings = onValue(ref(rtdb, 'app_config/system/uiSettings'), snapshot => {
-        uiSettings = snapshot.exists() ? (snapshot.val() || {}) : {};
+      const unsubscribeConfig = onValue(ref(rtdb, 'app_config/system'), snapshot => {
+        config = snapshot.exists() ? (snapshot.val() || {}) : {};
         apply();
       });
       return () => {
         unsubscribeLimits();
         unsubscribeBarcodes();
-        unsubscribeDatabase();
-        unsubscribeUiSettings();
+        unsubscribeConfig();
       };
     },
 
@@ -2455,6 +2459,7 @@ let packingSelectedShop = '';
 let syncTimer    = null;
 let unsubscribeTempRecords = null;
 let unsubscribeSettings = null;
+let unsubscribePackingChecks = null;
 let currentBarcodesRaw = defaultBarcodes.join('\n');
 let collapsedGroupsByShop = {};
 const SUMMARY_HIDDEN_SHOPS_KEY = 'jt-summary-hidden-shops';
@@ -3370,9 +3375,39 @@ async function loadSystem() {
                 updateUI();
             });
         }
+        if (!unsubscribePackingChecks) {
+            unsubscribePackingChecks = window.FirebaseBackend.subscribeToPackingChecks(remoteKeys => {
+                const next = new Set(remoteKeys);
+                const changed = next.size !== packingCheckedItems.size ||
+                    [...next].some(key => !packingCheckedItems.has(key));
+                if (!changed) return;
+                packingCheckedItems = next;
+                renderPackingList();
+            });
+        }
         if (!unsubscribeSettings) {
             unsubscribeSettings = window.FirebaseBackend.subscribeToSettings(remoteSettings => {
                 let settingsChanged = false;
+                let shopsChanged = false;
+                const remoteConfig = remoteSettings.config || {};
+                if (typeof remoteConfig.products === 'string' &&
+                    remoteConfig.products !== productsTextarea.value) {
+                    productsTextarea.value = remoteConfig.products;
+                    baseProducts = remoteConfig.products.split('\n').map(product => product.trim()).filter(Boolean);
+                    settingsChanged = true;
+                }
+                if (typeof remoteConfig.shops === 'string' &&
+                    remoteConfig.shops !== shopsTextarea.value) {
+                    shopsTextarea.value = remoteConfig.shops;
+                    baseShops = remoteConfig.shops.split('\n').map(shop => shop.trim()).filter(Boolean);
+                    settingsChanged = true;
+                    shopsChanged = true;
+                }
+                if (typeof remoteConfig.barcodes === 'string' &&
+                    remoteConfig.barcodes !== currentBarcodesRaw) {
+                    currentBarcodesRaw = remoteConfig.barcodes;
+                    settingsChanged = true;
+                }
                 if (remoteSettings.database && typeof remoteSettings.database === 'object') {
                     Object.entries(remoteSettings.database).forEach(([shop, shopData]) => {
                         if (!shop || !shopData || typeof shopData !== 'object') return;
@@ -3384,6 +3419,11 @@ async function loadSystem() {
                             settingsChanged = true;
                         }
                         shopDatabase[shop].packagingHints = { ...remoteHints };
+                        const remoteShopRule = String(shopData.shopRule || '');
+                        if (shopDatabase[shop].shopRule !== remoteShopRule) {
+                            shopDatabase[shop].shopRule = remoteShopRule;
+                            settingsChanged = true;
+                        }
                     });
                 }
                 if (remoteSettings.uiSettings && typeof remoteSettings.uiSettings === 'object') {
@@ -3404,6 +3444,10 @@ async function loadSystem() {
                     if (typeof remoteUi.seriesQuickIndexEnabled === 'boolean') {
                         seriesQuickIndexEnabled = remoteUi.seriesQuickIndexEnabled;
                         document.getElementById('seriesQuickIndexEnabled').checked = seriesQuickIndexEnabled;
+                    }
+                    if (typeof remoteUi.industrialThemeEnabled === 'boolean' &&
+                        remoteUi.industrialThemeEnabled !== industrialThemeEnabled) {
+                        applyIndustrialTheme(remoteUi.industrialThemeEnabled);
                     }
                 }
                 remoteSettings.barcodes.forEach(row => {
@@ -3432,6 +3476,7 @@ async function loadSystem() {
                     }
                 });
                 if (settingsChanged) {
+                    if (shopsChanged) buildShopSelectOptions();
                     renderBarcodeRulesUI();
                     renderShopRulesUI();
                     renderMatrixTable();
