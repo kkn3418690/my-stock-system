@@ -1877,7 +1877,10 @@
             : (latestLegacyDate ? legacyPackingChecks[latestLegacyDate] : []));
         const packingChecked = packingCheckedRaw.filter(key => typeof key === 'string');
         if (!Array.isArray(tempData.packingChecked) && latestLegacyDate) {
-          await update(tempRef, { packingChecked, updatedAt: realtimeServerTimestamp() });
+          await update(tempRef, {
+            packingChecked,
+            updatedAt: realtimeServerTimestamp()
+          });
         }
 
         const tempRecordsRef = ref(rtdb, 'temp_records');
@@ -2066,6 +2069,17 @@
         : packingChecked.filter(key => key !== itemKey);
       await update(tempRef, {
         packingChecked: next,
+        updatedAt: realtimeServerTimestamp()
+      });
+      return { status: "SUCCESS" };
+    },
+
+    async clearPackingChecks() {
+      ensureOnlineWrite();
+      await update(ref(rtdb, 'temp_orders/current'), {
+        packingChecked: [],
+        packingCheckedByDate: null,
+        packingCheckedDate: null,
         updatedAt: realtimeServerTimestamp()
       });
       return { status: "SUCCESS" };
@@ -4526,11 +4540,19 @@ document.getElementById('clearBtn').addEventListener('click', async () => {
     const ok = await showConfirm('⚠️ 確認清空', '將清空今日所有抄貨暫存紀錄，此動作無法復原。', { danger: true, confirmLabel: '確定清空' });
     if (!ok) return;
     records = [];
+    packingCheckedItems.clear();
     clearSummaryPickProgress();
     saveAll();
     renderMatrixTable();
     updateUI();
-    showToast('✅ 數據已全數清空並同步雲端', 'success');
+    try {
+        if (!window.__firebaseReady) await window.__firebasePromise;
+        await window.FirebaseBackend.clearPackingChecks();
+        showToast('✅ 數據已全數清空並同步雲端', 'success');
+    } catch (error) {
+        console.error('clear packing checklist sync error:', error);
+        showToast('⚠️ 今日資料已清空，但打包進度未能同步清除：' + (error.message || '請檢查網路與 Realtime Database Rules'), 'error', 6000);
+    }
 });
 
 /* ── 儲存後台設定 ── */
